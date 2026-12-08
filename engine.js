@@ -307,24 +307,31 @@ function mawsResolveRequestSettings(c,state,intent,fallbackOutput){
  if(topP!==undefined)payload.top_p=topP;
  return {outputTokens,inputTokens,noInputBudget,payload,outputLimitFixed:row.outputTokens!==undefined||presetOutput!==undefined,presetContext};
 }
-function mawsLocalInputTokens(c,system,instruction){
+async function mawsLocalInputTokens(c,system,instruction){
  const text=system+'\n\n'+instruction;
  // Use a server-local tokenizer, not the current RP provider's remote tokenizer.
  try{
-  if(typeof c?.getTextTokens==='function'&&Number.isInteger(c?.tokenizers?.QWEN2)){
-   const ids=c.getTextTokens(c.tokenizers.QWEN2,text);
-   if(Array.isArray(ids)&&ids.length)return ids.length+24;
+  if(typeof c?.getRequestHeaders==='function'&&typeof fetch==='function'){
+   const response=await fetch('/api/tokenizers/qwen2/encode',{
+    method:'POST',headers:{...c.getRequestHeaders(),'Content-Type':'application/json'},
+    credentials:'same-origin',cache:'no-store',body:JSON.stringify({text}),
+    ...(typeof AbortSignal!=='undefined'&&typeof AbortSignal.timeout==='function'?{signal:AbortSignal.timeout(15000)}:{})
+   });
+   if(response.ok){
+    const data=await response.json();
+    if(Array.isArray(data?.ids)&&data.ids.length)return data.ids.length+24;
+   }
   }
  }catch{}
  let bytes=0;
  for(const ch of text){const cp=ch.codePointAt(0);bytes+=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;}
  return bytes+24;
 }
-function mawsFitRequestInput(c,system,instruction,settings,intent){
+async function mawsFitRequestInput(c,system,instruction,settings,intent){
  if(settings.noInputBudget)throw Error('MAWS: контекст пресета не оставляет места для входного текста. Увеличь лимит входа или уменьши лимит ответа в настройках запроса.');
  const limit=settings.inputTokens;
  if(limit===undefined||limit===0)return instruction;
- let count=mawsLocalInputTokens(c,system,instruction);
+ let count=await mawsLocalInputTokens(c,system,instruction);
  if(count<=limit)return instruction;
  const markers={'scene-scan':'Сообщения: ','main-plan':'\nПоследние посты: ','side-plan':'\nПоследние посты: ','skip':'\nПоследние посты: ','side-choices':'\nБЛИЖАЙШИЕ ПОСТЫ:\n'};
  const marker=markers[intent];
@@ -340,7 +347,7 @@ function mawsFitRequestInput(c,system,instruction,settings,intent){
     while(remaining>min){
      remaining=Math.max(min,Math.floor(remaining/2));
      const candidate=head+JSON.stringify(posts.slice(-remaining));
-     count=mawsLocalInputTokens(c,system,candidate);
+     count=await mawsLocalInputTokens(c,system,candidate);
      if(count<=limit)return candidate;
     }
    }
@@ -2221,7 +2228,7 @@ async function mawsServiceRequest(c,state,instruction,maxTokens=1600,intent='aud
  if(!svc||typeof svc.sendRequest!=='function')throw Error('ConnectionManagerRequestService недоступен.');
  if(!mawsProfiles(c).some(p=>p.id===profileId))throw Error('Выбранный служебный профиль не найден: '+profileId);
  const settings=mawsResolveRequestSettings(c,state,intent,maxTokens);
- const fittedInstruction=mawsFitRequestInput(c,system,instruction,settings,intent);
+ const fittedInstruction=await mawsFitRequestInput(c,system,instruction,settings,intent);
  let answer;
  try{answer=await svc.sendRequest(profileId,[{role:'system',content:system},{role:'user',content:fittedInstruction}],settings.outputTokens,
   {stream:false,extractData:false,includePreset:false,includeInstruct:false},settings.payload);}
