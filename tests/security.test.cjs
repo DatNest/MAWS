@@ -10,8 +10,12 @@ const manifest=JSON.parse(fs.readFileSync(path.join(root,'manifest.json'),'utf8'
 assert.doesNotThrow(()=>new vm.Script(engine));
 assert.doesNotThrow(()=>new vm.Script(entry.replaceAll('export async function','async function'),{filename:'index.js'})); // Parse ES module after stripping export keywords
 assert.equal(manifest.minimum_client_version,'1.17.0');
-assert.equal(manifest.version,'2.4.4');
-for(const [name,script] of [['engine.js',engine],['index.js',entry]]){
+assert.equal(manifest.version,'2.4.5');
+const localTokenizerCall="fetch('/api/tokenizers/qwen2/encode',";
+assert.equal(engine.split(localTokenizerCall).length,2,'Only the fixed local tokenizer endpoint is permitted');
+assert.match(engine,/credentials:'same-origin'/);
+for(const [name,original] of [['engine.js',engine],['index.js',entry]]){
+  const script=name==='engine.js'?original.replace(localTokenizerCall,'localTokenizer('):original;
   assert(!/\b(?:fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\s*\(/.test(script), name+': unexpected network primitive');
   assert(!/\beval\s*\(/.test(script),name+': eval is prohibited');
   assert(!/new\s+Function\s*\(/.test(script),name+': dynamic JS execution is prohibited');

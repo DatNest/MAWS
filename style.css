@@ -1332,3 +1332,18 @@ to{opacity:1;transform:none}
 @media (prefers-reduced-motion: reduce) {
   #maws-native-settings * { transition: none !important; }
 }
+
+/* Individual request parameters (2.4.5). Uses the existing MAWS theme. */
+#chat .mw-panel .mw-request-settings{min-width:0;border:1px solid var(--maws-color-2,#586b78);border-radius:9px;background:var(--maws-color-0,#242c35);overflow:hidden}
+#chat .mw-panel .mw-request-settings>summary{padding:10px 12px;cursor:pointer;font-weight:700;color:var(--maws-color-9,#e2e8eb)}
+#chat .mw-panel .mw-request-form{display:grid;gap:8px;min-width:0;padding:0 10px 10px}
+#chat .mw-panel .mw-request-form>.mw-dev-note{margin:0 0 3px}
+#chat .mw-panel .mw-request-card{border:1px solid var(--maws-color-2,#586b78);border-radius:7px;min-width:0;padding:8px 10px}
+#chat .mw-panel .mw-request-card>summary{cursor:pointer;line-height:1.55}
+#chat .mw-panel .mw-request-card>summary small{margin-left:8px;font-weight:400}
+#chat .mw-panel .mw-request-card>small{display:block;margin:6px 0 2px}
+#chat .mw-panel .mw-request-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 12px;margin:10px 0 4px;min-width:0}
+#chat .mw-panel .mw-request-grid label{display:grid;gap:4px;min-width:0}
+#chat .mw-panel .mw-request-grid input{display:block;box-sizing:border-box;width:100%;min-width:0;margin:0;padding:6px 8px;font-variant-numeric:tabular-nums}
+#chat .mw-panel .mw-request-form .mw-prompt-save{position:static;box-shadow:none}
+@media(max-width:480px){#chat .mw-panel .mw-request-grid{grid-template-columns:1fr}}
