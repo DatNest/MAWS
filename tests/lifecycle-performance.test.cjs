@@ -7,7 +7,7 @@ const root = path.resolve(__dirname, '..');
 const index = fs.readFileSync(path.join(root, 'index.js'), 'utf8');
 const engine = fs.readFileSync(path.join(root, 'engine.js'), 'utf8');
 const manifest = JSON.parse(fs.readFileSync(path.join(root, 'manifest.json'), 'utf8'));
-assert.equal(manifest.version, '2.4.4');
+assert.equal(manifest.version, '2.4.5');
 assert.match(index, /engine\.js\?native=\$\{ENGINE_BUILD\}-\$\{token\}/);
 assert.doesNotMatch(index, /engine\.js\?native=[^\n]*Date\.now\(/);
 
@@ -33,7 +33,7 @@ const panelEnv={
  mwIcon:()=>'<i></i>',
  esc:value=>String(value??''),
  rpDateFormat:date=>date||'Дата неизвестна',
- MAWS_BUILD:'2.4.4', pill:()=>'', sceneTab:()=>'<section id="expanded-test"></section>',
+ MAWS_BUILD:'2.4.5', pill:()=>'', sceneTab:()=>'<section id="expanded-test"></section>',
  developerPanel:()=>'',unreadFor:()=>({}), console
 };
 vm.runInNewContext(engine.slice(panelStart,panelEnd)+'\nthis.makePanel=panelHtml;',panelEnv);
