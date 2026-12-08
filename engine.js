@@ -201,8 +201,157 @@ function lastAssistant(chat){
  Object.assign(lastAssistantMemo,{chat,length:chat.length,tail,revision:mawsChatRevision,id});
  return id;
 }
-function defaultState(){return {enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},speakerStyles:[],speakerBookRef:null};}
-function normalize(raw){if(!raw||![11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43].includes(raw.version))return defaultState();const {summaryProfileId,sideProfileId,relationshipScoreSeen,...current}=raw;const speakerBookRef=raw.speakerBookRef&&typeof raw.speakerBookRef==='object'&&typeof raw.speakerBookRef.book==='string'&&typeof raw.speakerBookRef.name==='string'?{book:raw.speakerBookRef.book.slice(0,180),name:raw.speakerBookRef.name.slice(0,180),uid:raw.speakerBookRef.uid??null,contentHash:typeof raw.speakerBookRef.contentHash==='string'?raw.speakerBookRef.contentHash:''}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerBookRef};}
+const MAWS_REQUESTS={
+ "scene-scan": [
+  "Анализ сцены, NPC и отношений",
+  "6500 / 12000"
+ ],
+ "main-plan": [
+  "План основной сюжетной линии",
+  "4000 / 6500"
+ ],
+ "side-choices": [
+  "Предложения побочных историй",
+  "5200 и выше"
+ ],
+ "side-plan": [
+  "План побочного задания",
+  "3000"
+ ],
+ "audit": [
+  "Проверка целей · пакет",
+  "3000"
+ ],
+ "audit-single": [
+  "Проверка целей · отдельное условие",
+  "3000"
+ ],
+ "summary": [
+  "Итоги задания и память",
+  "6500"
+ ],
+ "skip": [
+  "Предложение событий таймскипа",
+  "850"
+ ],
+ "connection-test": [
+  "Тест подключения",
+  "135"
+ ]
+};
+const MAWS_REQUEST_FIELDS={
+ "inputTokens": {
+  "label": "Вход · токены",
+  "min": 0,
+  "max": 2000000,
+  "step": 1
+ },
+ "outputTokens": {
+  "label": "Ответ · макс. токены",
+  "min": 1,
+  "max": 2000000,
+  "step": 1
+ },
+ "temperature": {
+  "label": "Temperature",
+  "min": 0,
+  "max": 2,
+  "step": 0.01
+ },
+ "topP": {
+  "label": "Top P",
+  "min": 0,
+  "max": 1,
+  "step": 0.01
+ }
+};
+function mawsRequestNumber(value,field){
+ if(value==null||typeof value==='boolean'||typeof value==='object'||String(value).trim()==='')return undefined;
+ const n=Number(value);
+ return Number.isFinite(n)&&n>=field.min&&n<=field.max&&(field.step!==1||Number.isInteger(n))?n:undefined;
+}
+function mawsNormalizeRequestOverrides(raw){
+ const out={};
+ if(!raw||typeof raw!=='object'||Array.isArray(raw))return out;
+ for(const id of Object.keys(MAWS_REQUESTS)){
+  const source=Object.hasOwn(raw,id)?raw[id]:null;
+  if(!source||typeof source!=='object'||Array.isArray(source))continue;
+  const row={};
+  for(const [key,field] of Object.entries(MAWS_REQUEST_FIELDS)){
+   const value=mawsRequestNumber(Object.hasOwn(source,key)?source[key]:undefined,field);
+   if(value!==undefined)row[key]=value;
+  }
+  if(Object.keys(row).length)out[id]=row;
+ }
+ return out;
+}
+function mawsResolveRequestSettings(c,state,intent,fallbackOutput){
+ const row=mawsNormalizeRequestOverrides(state?.requestOverrides)[intent]||{};
+ let preset={},type='';
+ try{
+  const service=c?.ConnectionManagerRequestService;
+  const profile=service?.getProfile?.(mawsServiceProfile(state));
+  type=profile?(c?.CONNECT_API_MAP?.[profile.api]?.selected||service?.validateProfile?.(profile)?.selected||''):'';
+  if(profile?.preset&&['openai','textgenerationwebui'].includes(type))preset=c?.getPresetManager?.(type)?.getCompletionPresetByName?.(profile.preset)||{};
+ }catch{}
+ const numeric=(key,...values)=>values.map(v=>mawsRequestNumber(v,MAWS_REQUEST_FIELDS[key])).find(v=>v!==undefined);
+ const presetOutput=type==='openai'?numeric('outputTokens',preset.openai_max_tokens):numeric('outputTokens',preset.genamt);
+ const outputTokens=row.outputTokens??presetOutput??fallbackOutput;
+ const presetContext=type==='openai'?numeric('inputTokens',preset.openai_max_context):numeric('inputTokens',preset.max_length);
+ const inputTokens=row.inputTokens??(presetContext>0?Math.max(0,presetContext-outputTokens):undefined);
+ const noInputBudget=row.inputTokens===undefined&&presetContext>0&&presetContext<=outputTokens;
+ const temperature=row.temperature??numeric('temperature',type==='openai'?preset.temperature:preset.temp,preset.temp_openai);
+ const topP=row.topP??numeric('topP',preset.top_p,preset.top_p_openai);
+ const payload={};
+ if(temperature!==undefined)payload.temperature=temperature;
+ if(topP!==undefined)payload.top_p=topP;
+ return {outputTokens,inputTokens,noInputBudget,payload,outputLimitFixed:row.outputTokens!==undefined||presetOutput!==undefined,presetContext};
+}
+function mawsLocalInputTokens(c,system,instruction){
+ const text=system+'\n\n'+instruction;
+ // Use a server-local tokenizer, not the current RP provider's remote tokenizer.
+ try{
+  if(typeof c?.getTextTokens==='function'&&Number.isInteger(c?.tokenizers?.QWEN2)){
+   const ids=c.getTextTokens(c.tokenizers.QWEN2,text);
+   if(Array.isArray(ids)&&ids.length)return ids.length+24;
+  }
+ }catch{}
+ let bytes=0;
+ for(const ch of text){const cp=ch.codePointAt(0);bytes+=cp<=0x7f?1:cp<=0x7ff?2:cp<=0xffff?3:4;}
+ return bytes+24;
+}
+function mawsFitRequestInput(c,system,instruction,settings,intent){
+ if(settings.noInputBudget)throw Error('MAWS: контекст пресета не оставляет места для входного текста. Увеличь лимит входа или уменьши лимит ответа в настройках запроса.');
+ const limit=settings.inputTokens;
+ if(limit===undefined||limit===0)return instruction;
+ let count=mawsLocalInputTokens(c,system,instruction);
+ if(count<=limit)return instruction;
+ const markers={'scene-scan':'Сообщения: ','main-plan':'\nПоследние посты: ','side-plan':'\nПоследние посты: ','skip':'\nПоследние посты: ','side-choices':'\nБЛИЖАЙШИЕ ПОСТЫ:\n'};
+ const marker=markers[intent];
+ if(marker){
+  const pos=instruction.lastIndexOf(marker);
+  if(pos>=0){
+   const head=instruction.slice(0,pos+marker.length);
+   let posts;
+   try{posts=JSON.parse(instruction.slice(pos+marker.length));}catch{}
+   if(Array.isArray(posts)){
+    const min=Math.min(posts.length,intent==='scene-scan'?2:1);
+    let remaining=posts.length;
+    while(remaining>min){
+     remaining=Math.max(min,Math.floor(remaining/2));
+     const candidate=head+JSON.stringify(posts.slice(-remaining));
+     count=mawsLocalInputTokens(c,system,candidate);
+     if(count<=limit)return candidate;
+    }
+   }
+  }
+ }
+ const error=Error('MAWS: запрос не помещается в лимит входа ('+count+' из '+limit+' токенов по локальной оценке). Увеличь лимит в разделе «Промпты и запросы» или сократи источники. Запрос не отправлен.');
+ error.code='MAWS_INPUT_LIMIT';
+ throw error;
+}
+function defaultState(){return {requestOverrides:{},enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},speakerStyles:[],speakerBookRef:null};}
+function normalize(raw){if(!raw||![11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43].includes(raw.version))return defaultState();const {summaryProfileId,sideProfileId,relationshipScoreSeen,...current}=raw;const speakerBookRef=raw.speakerBookRef&&typeof raw.speakerBookRef==='object'&&typeof raw.speakerBookRef.book==='string'&&typeof raw.speakerBookRef.name==='string'?{book:raw.speakerBookRef.book.slice(0,180),name:raw.speakerBookRef.name.slice(0,180),uid:raw.speakerBookRef.uid??null,contentHash:typeof raw.speakerBookRef.contentHash==='string'?raw.speakerBookRef.contentHash:''}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerBookRef};}
 function alive(chat,a){return Number.isInteger(a?.id)&&asst(chat[a.id])&&sameSignature(fp(chat[a.id]),a.sig);}
 function scenePairSig(chat,id){return (user(chat[id-1])?contentFp(chat[id-1]):'')+'|'+contentFp(chat[id]);}
 function sanitise(chat,raw){
@@ -1277,7 +1426,7 @@ async function generateSkipDraft(){
  if(!time||!place){status.textContent='Заполни время и место новой сцены.';return;}
  const token=++skipRequest,old=draft.value;button.disabled=true;status.textContent='Предлагаю события…';
  const valid=()=>!stopped&&token===skipRequest&&pop.isConnected&&!pop.hidden&&scope===currentScope(ctx())&&anchor===lastAssistant(ctx().chat||[])&&sig===contentFp(ctx().chat?.[anchor])&&draft.value===old;
- try{const reply=await mawsServiceRequest(c,read(c),skipDraftPrompt(getView(c),time,place,sideRecentPosts(c)),850);
+ try{const reply=await mawsServiceRequest(c,read(c),skipDraftPrompt(getView(c),time,place,sideRecentPosts(c)),850,'skip');
   if(!valid())return;const text=String(reply||'').trim();if(!text||/⟦MAWS_|\[MAWS_|\[\/?MAWS_INTERVAL\]|\[SCENE_BREAK\|/.test(text))throw Error('Ответ пуст или содержит служебную разметку. Повтори генерацию либо запиши события вручную.');
   draft.value=text;status.textContent='Проверь и отредактируй события. ОК вставит их в пост.';
  }catch(err){if(valid())status.textContent='Не удалось предложить события: '+String(err.message||err)+'. Твой текст сохранён.';}
@@ -1495,7 +1644,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,replaceSpeechMarkerLine,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
+ const api={MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,replaceSpeechMarkerLine,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -1874,7 +2023,7 @@ async function runVisibleAction(id,working,task){const existing=actionState(id);
  finally{redraw();}
 }
 
-async function requestConnectionTest(c,profile){const state={...read(c),auditorProfileId:profile};const start=Date.now();const raw=await mawsServiceRequest(c,state,promptValue(state,'service.connectionTest'),135,'audit');const answer=String(raw||'').trim();if(!answer)throw Error('Пустой ответ модели');return {answer:answer.slice(0,240),duration:((Date.now()-start)/1000).toFixed(1)};}
+async function requestConnectionTest(c,profile){const state={...read(c),auditorProfileId:profile};const start=Date.now();const raw=await mawsServiceRequest(c,state,promptValue(state,'service.connectionTest'),135,'connection-test');const answer=String(raw||'').trim();if(!answer)throw Error('Пустой ответ модели');return {answer:answer.slice(0,240),duration:((Date.now()-start)/1000).toFixed(1)};}
 async function testSettingsConnection(){return runVisibleAction('connection-test','Проверяю профиль…',async()=>{
  const c=ctx(),scope=currentScope(c),state=read(c),profile=mawsServiceProfile(state);
  const result=await requestConnectionTest(c,profile);if(currentScope(ctx())!==scope)throw Error('За время проверки сменился чат');
@@ -1983,7 +2132,7 @@ function performSceneScan(force=false){
    try{raw=await mawsServiceRequest(c,s,instruction,6500,'scene-scan');}
    catch(err){
     if(!scanIsCurrent(ctx()))return;
-    if(!err.limitReached||err.code==='MAWS_BLOCKED_REPLY')throw err;
+    if(!err.limitReached||err.outputLimitFixed||err.code==='MAWS_BLOCKED_REPLY')throw err;
     raw=await mawsServiceRequest(c,s,instruction,12000,'scene-scan');
    }
    const now=ctx();if(!scanIsCurrent(now))return;
@@ -2025,7 +2174,7 @@ function performSceneScan(force=false){
  });
  return scenePromise;
 }
-// MAWS isolated service calls: connection profile only, never its preset or instruct.
+// MAWS isolated service calls: only selected numerical preset values, never its prompt or instruct.
 function mawsProfiles(c){
  const svc=c?.ConnectionManagerRequestService;
  if(!svc||typeof svc.getSupportedProfiles!=='function')return [];
@@ -2033,7 +2182,7 @@ function mawsProfiles(c){
  catch(e){console.warn('[MAWS] Profile listing',e);return [];}
 }
 // Normalise the many response envelopes offered by different profile backends.
-// No provider preset is needed. Never inspect or expose the private reasoning field.
+// Never inspect or expose the private reasoning field.
 // One service boundary for audit and narrative summaries, with one configured engine profile.
 // Never read internal reasoning or treat a provider's metadata as an answer.
 function mawsReplyText(value,depth=0){
@@ -2071,9 +2220,11 @@ async function mawsServiceRequest(c,state,instruction,maxTokens=1600,intent='aud
  const svc=c?.ConnectionManagerRequestService;
  if(!svc||typeof svc.sendRequest!=='function')throw Error('ConnectionManagerRequestService недоступен.');
  if(!mawsProfiles(c).some(p=>p.id===profileId))throw Error('Выбранный служебный профиль не найден: '+profileId);
+ const settings=mawsResolveRequestSettings(c,state,intent,maxTokens);
+ const fittedInstruction=mawsFitRequestInput(c,system,instruction,settings,intent);
  let answer;
- try{answer=await svc.sendRequest(profileId,[{role:'system',content:system},{role:'user',content:instruction}],maxTokens,
-  {stream:false,extractData:false,includePreset:false,includeInstruct:false});}
+ try{answer=await svc.sendRequest(profileId,[{role:'system',content:system},{role:'user',content:fittedInstruction}],settings.outputTokens,
+  {stream:false,extractData:false,includePreset:false,includeInstruct:false},settings.payload);}
  catch(err){throw Error('Запрос профиля не выполнен: '+redactSecrets(err?.cause?.message||err?.message||err));}
  const text=mawsReplyText(answer);
  if(text.trim()&&intent!=='scene-scan')return text;
@@ -2086,6 +2237,7 @@ async function mawsServiceRequest(c,state,instruction,maxTokens=1600,intent='aud
   limitReached?(text.trim()?'Профиль исчерпал бюджет до завершения ответа.':'Профиль исчерпал бюджет ответа до появления текста.'):'Профиль завершил запрос, но не прислал текста'+(shape.finish.length?' ('+shape.finish.join(', ')+')':'')+'.');
  error.code=blocked?'MAWS_BLOCKED_REPLY':'MAWS_EMPTY_REPLY';
  error.limitReached=limitReached;
+ error.outputLimitFixed=settings.outputLimitFixed;
  throw error;
 }
 // The report is intentionally stored with the quest state: "19 batches" alone is not evidence.
@@ -2233,7 +2385,7 @@ async function manualProgressAuditCore(){
    for(let attempt=0;attempt<2;attempt++){
     try{
      const prompt=instruction+(attempt?'\nУкажи все условия в точной JSON-схеме; неподтверждённые пометь UNKNOWN.':'');
-     const raw=await mawsServiceRequest(c,read(c),prompt,3000);
+     const raw=await mawsServiceRequest(c,read(c),prompt,3000,'audit');
      answers=auditJson(raw);
      if(Array.isArray(answers)){if(answers.length<part.length)mawsAuditCapture(raw,bi,attempt,'json-incomplete');break;}
      mawsAuditCapture(raw,bi,attempt,'json-invalid');
@@ -2262,7 +2414,7 @@ async function manualProgressAuditCore(){
      auditStatus('Восстановление: пакет '+(bi+1)+'/'+batches.length+', условие '+(qi+1)+'/'+missing.length,true);
      const fallback=promptValue(read(c),'service.auditSingle')+' Одна строка: AUDIT_RESULT|YES|дословная цитата или AUDIT_RESULT|UNKNOWN|. Условие: '+JSON.stringify(q)+'\nИстория: '+JSON.stringify(history);
      try{
-      const raw=await mawsServiceRequest(c,read(c),fallback,3000);
+      const raw=await mawsServiceRequest(c,read(c),fallback,3000,'audit-single');
       const recovered=mawsSingleAudit(raw,q);
       if(!Array.isArray(recovered)){mawsAuditCapture(raw,bi,qi,'single-invalid');errors.push('Пакет '+(bi+1)+', условие '+(qi+1)+': неожиданный формат');}
       else {answers.push(...recovered);checked++;}
@@ -2371,7 +2523,7 @@ async function planSideQuestCore(qid){
  sidePlannerBusy.add(qid);sidePlannerAttempted.add(scope+'|'+qid);mwDebugRecord('side-plan-start',qid);
  try{
   const prompt=sidePlanPrompt(getView(c),{title:d.title,short:d.short,genre:d.genre,buddy:d.buddy,insight:d.insight},sideRecentPosts(c));
-  const raw=await mawsServiceRequest(c,state,prompt,3000);
+  const raw=await mawsServiceRequest(c,state,prompt,3000,'side-plan');
   const arcs=normalizeGeneratedPlan(planningReply(raw,'plan'),d.title);
   const c2=ctx();if(stopped||chatEpoch!==epoch||currentScope(c2)!==scope||storyStamp(c2)!==stamp||getView(c2).quests[qid]?.status!=='active')return;
   update(c2,s=>{const previous=s.generated[qid]||d;if(Array.isArray(previous.arcs)&&previous.arcs.length)return;s.generated[qid]={...previous,arcs};});
@@ -2507,7 +2659,7 @@ async function generateExtraSideChoices(mode='usual'){
 
  let generated=[],error='';
  try{
-  const raw=await mawsServiceRequest(c,s,prompt,Math.max(5200,wanted*1900),'audit');
+  const raw=await mawsServiceRequest(c,s,prompt,Math.max(5200,wanted*1900),'side-choices');
   generated=validateSideChoices(planningReply(raw,'choices'),wanted,mode,v,[...written,...existing]);
   if(generated.length<wanted)error='Доступных вариантов: '+generated.length+'. Можно принять любой или запросить новые.';
  }catch(err){error='Не удалось получить побочные истории. '+String(err?.message||err)+'. Повтори генерацию. Авторские задания доступны.';mwDebugRecord('side-generation-error',String(err?.message||err));}
@@ -2811,7 +2963,7 @@ async function autoSummary(id,selectedIndices=null,choice={}){
    'Посты: '+JSON.stringify(posts.map(({id,role,text})=>({id,role,text})))
   ].join('\n');
   let result;
-  try{result=parseCombinedSummary(await mawsServiceRequest(c,state,prompt,6500));}
+  try{result=parseCombinedSummary(await mawsServiceRequest(c,state,prompt,6500,'summary'));}
   catch(err){result={error:String(err.message||err),memoryError:'Подробный итог не получен.'};}
   if(!valid())return;
   const draft=choice.draft||{};
@@ -3203,6 +3355,24 @@ function mawsSpeakerEditor(s){
 const THEME_FIELDS={panel:['Фон панели','#242c35'],edge:['Рамки','#586b78'],text:['Основной текст','#e2e8eb'],muted:['Второстепенный текст','#aebeca'],accent:['Акцент','#d8bc87'],button:['Кнопки','#354650'],buttonText:['Текст кнопок','#f0f5f8'],tag:['Теги','#536574'],scene:['Блок сцены','#293743']};
 const THEME_FONTS={'system-ui':'Системный (кириллица + латиница)','Arial':'Arial','Verdana':'Verdana','Tahoma':'Tahoma','Georgia':'Georgia','Trebuchet MS':'Trebuchet MS','Courier New':'Courier New'};
 function themeValues(theme={}){const o={};for(const [k,field] of Object.entries(THEME_FIELDS))o[k]=/^#[0-9a-f]{6}$/i.test(theme[k]||'')?theme[k]:field[1];o.font=Object.hasOwn(THEME_FONTS,theme.font)?theme.font:'system-ui';return o;}
+
+function requestSettingsEditor(s){
+ const rows=mawsNormalizeRequestOverrides(s.requestOverrides);
+ const changed=Object.keys(rows).length;
+ return `<details class="mw-request-settings"><summary>⚙ Параметры служебных запросов · ${changed?esc(changed+' настроено'):'по пресету'}</summary>
+ <form class="mw-editform mw-request-form" data-form="requestSettings">
+ <p class="mw-dev-note">У каждого запроса свои параметры. Пустое поле наследует числовое значение пресета выбранного профиля; если его нет, используется исходное поведение MAWS. Значения здесь имеют приоритет. Не меняют обычную RP-генерацию.</p>
+ <p class="mw-dev-note">Вход — лимит текста с инструкциями (0 = без собственного ограничения). Из пресета берётся общий контекст минус лимит ответа. Подсчёт приблизительный, локальным токенизатором Qwen2; при его недоступности — консервативная оценка по UTF-8. Если не помещаются недавние посты, MAWS сокращает их список с начала; инструкции, цитаты проверки и источники итогов не обрезаются. Если они не помещаются, запрос не отправляется. Ограничения модели и провайдера сохраняются.</p>
+ ${Object.entries(MAWS_REQUESTS).map(([id,[label,budget]])=>{
+ const row=rows[id]||{},active=Object.keys(row).length>0;
+ return `<details class="mw-request-card"><summary><b>${esc(label)}</b><small>${active?'свои параметры':'по пресету'}</small></summary><div class="mw-request-grid">
+ ${Object.entries(MAWS_REQUEST_FIELDS).map(([key,field])=>`<label><span>${esc(field.label)}</span><input type="number" inputmode="${field.step===1?'numeric':'decimal'}" name="request:${esc(id)}:${esc(key)}" min="${field.min}" max="${field.max}" step="${field.step}" value="${row[key]??''}" placeholder="${key==='outputTokens'?'Пресет / MAWS':'Из пресета'}"></label>`).join('')}
+ </div><small>Без лимита ответа в пресете: ${esc(budget)} токенов по правилам MAWS. Temperature и Top P зависят от поддержки API.</small></details>`;
+ }).join('')}
+ <div class="mw-prompt-save"><button type="submit">Сохранить параметры запросов</button><small>Чтобы вернуть наследование, очисти нужное поле и сохрани. Настройки сохраняются в текущем чате.</small></div>
+ </form></details>`;
+}
+
 function promptEditor(s){
  const groups=new Map();
  for(const [id,field] of Object.entries(PROMPT_FIELDS)){
@@ -3227,8 +3397,8 @@ function directorTab(v,s){
  const memory=v.memories.length?`<div class="mw-memory-list-inner">${pinnedMemories.length?`<section class="mw-memory-subgroup" aria-label="Закреплённые воспоминания"><div class="mw-memory-subheading">Закреплённые <small>${pinnedMemories.length}/5</small></div>${pinnedMemories.map(renderMemory).join('')}</section>`:''}${regularMemories.length?`<section class="mw-memory-subgroup" aria-label="Обычные воспоминания"><div class="mw-memory-subheading">Обычные <small>${regularMemories.length}</small></div>${regularMemories.map(renderMemory).join('')}</section>`:''}</div>`:'<p class="mw-memory-empty">Пока нет сохранённых фактов.</p>';
  const allStories=Object.entries(v.defs).filter(([id])=>!((v.retiredIds||[]).includes(id)||(s.skippedAuthoredSides||[]).includes(id))||v.quests[id]?.status!=='locked');
  const edit=ui.editStory&&v.defs[ui.editStory]&&`<div class="mw-json-editor"><b>Редактор: ${esc(v.defs[ui.editStory].title)}</b><small>Редактируй playerHint, directorPrompt и complete_when у каждой видимой цели. ID уже открытых арок и целей менять нельзя.</small><textarea id="mw-story-json" spellcheck="false">${esc(JSON.stringify(({id:ui.editStory,title:v.defs[ui.editStory].title,short:v.defs[ui.editStory].short,genre:v.defs[ui.editStory].genre,buddy:v.defs[ui.editStory].buddy,arcs:arcDefinitions(v.defs[ui.editStory],ui.editStory)}),null,2))}</textarea><div class="mw-choice"><button data-action="saveStory" data-quest="${esc(ui.editStory)}">Сохранить правки</button><button data-action="cancelStory">Закрыть</button></div></div>`;
- return `<nav class="mw-dev-nav" role="tablist" aria-label="Разделы панели разработчика">${[['prompts','Промпты'],['stories','Сюжеты'],['theme','Оформление'],['auditor','Служебный ИИ'],['profile','Профиль'],['memory','Память и NPC']].map(([key,label])=>`<button type="button" role="tab" aria-selected="${ui.devTab===key}" data-action="devTab" data-dev-tab="${key}" class="mw-dev-tab ${ui.devTab===key?'mw-dev-tab-on':''}">${label}</button>`).join('')}</nav>
- <section class="mw-dev-window" data-dev-window="prompts" ${ui.devTab==="prompts"?"":"hidden"}><div class="mw-dev-window-title">01 · Промпты движка</div><div class="mw-dev-inner">${promptEditor(s)}</div></section>
+ return `<nav class="mw-dev-nav" role="tablist" aria-label="Разделы панели разработчика">${[['prompts','Промпты и запросы'],['stories','Сюжеты'],['theme','Оформление'],['auditor','Служебный ИИ'],['profile','Профиль'],['memory','Память и NPC']].map(([key,label])=>`<button type="button" role="tab" aria-selected="${ui.devTab===key}" data-action="devTab" data-dev-tab="${key}" class="mw-dev-tab ${ui.devTab===key?'mw-dev-tab-on':''}">${label}</button>`).join('')}</nav>
+ <section class="mw-dev-window" data-dev-window="prompts" ${ui.devTab==="prompts"?"":"hidden"}><div class="mw-dev-window-title">01 · Промпты и запросы движка</div><div class="mw-dev-inner">${requestSettingsEditor(s)}${promptEditor(s)}</div></section>
  <section class="mw-dev-window" data-dev-window="stories" ${ui.devTab==="stories"?"":"hidden"}><div class="mw-dev-window-title">02 · Мануальная режиссура</div><div class="mw-dev-inner"><p class="mw-dev-note">Сюжеты отдельно от движка. Удаление из библиотеки не стирает уже сыгранные итоги; активный сценарий остаётся доступным до завершения.</p><div class="mw-choice"><button data-action="packImport">＋ Добавить сюжетный пакет</button><button data-action="storyExportAll">↓ Экспорт библиотеки</button></div>
  ${Object.values(s.packs||{}).map(p=>`<div class="mw-pack-installed">${esc(p.title)} · v${esc(p.version)} · ${p.quests.length} заданий <button data-action="packExport" data-pack="${esc(p.id)}">Экспорт</button><button data-action="packReplace" data-pack="${esc(p.id)}">Заменить</button><button data-action="packRemove" data-pack="${esc(p.id)}">Удалить</button></div>`).join('')||'<small>Пакетов пока нет</small>'}
  <div class="mw-manual-list">${allStories.map(([id,d])=>`<div class="mw-manual-row"><span>${esc(d.title)} <small>${esc(id)}</small></span><div><button data-action="storyEdit" data-quest="${esc(id)}">Правка</button><button data-action="storyExport" data-quest="${esc(id)}">Экспорт</button><button data-action="storyRemove" data-quest="${esc(id)}">Убрать</button></div></div>`).join('')}</div>${edit||''}</div></section>
@@ -3236,7 +3406,7 @@ function directorTab(v,s){
  <div class="mw-theme-grid">${Object.entries(THEME_FIELDS).map(([id,[label]])=>`<label><span>${esc(label)}</span><input type="color" data-action="themeColor" data-theme="${id}" value="${theme[id]}"><button type="button" data-action="eyedropper" data-theme="${id}" title="Пипетка">◉</button></label>`).join('')}</div>
  <div class="mw-choice"><button type="button" data-action="sceneBreakEditor">Оформление таймскипа</button></div>
  <label class="mw-fontpicker">Шрифт <select data-action="themeFont">${Object.entries(THEME_FONTS).map(([id,label])=>`<option value="${esc(id)}" ${theme.font===id?'selected':''}>${esc(label)}</option>`).join('')}</select></label><div class="mw-choice"><button data-action="themeReset">Вернуть стандартное оформление</button><button data-action="themeExport">↓ Экспорт палитры</button><button data-action="themeImport">↑ Импорт палитры</button></div>${mawsSpeakerEditor(s)}</div></section>
- <section class="mw-dev-window" data-dev-window="auditor" ${ui.devTab==="auditor"?"":"hidden"}><div class="mw-dev-window-title">04 · Служебный ИИ · подключение</div><div class="mw-dev-inner"><p class="mw-dev-note">Служебные запросы идут через выбранный профиль, НЕ используют его пресет и instruct-шаблон. Основной профиль RP не переключается. Этот профиль используется для всех служебных задач. Без выбранного профиля генерация не запускается.</p><label>Профиль подключения движка <select data-action="auditorProfile"><option value="">— Выбери профиль —</option>${mawsProfiles(ctx()).map(p=>`<option value="${esc(p.id)}" ${s.auditorProfileId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>${s.auditorProfileId&&!mawsProfiles(ctx()).some(p=>p.id===s.auditorProfileId)?'<small>⚠ Сохранённый профиль сейчас недоступен. Выбери другой.</small>':''}<p class="mw-dev-note">Пресет выбирать не нужно: запрос передаётся без добавления пресета и instruct. Профиль здесь задаёт API и модель, а задания для проверки формирует движок. Если профиль подключён к внешнему сервису, фрагменты RP, описания персонажей и лорбука передаются выбранному провайдеру ИИ. MAWS не читает API-ключи и не отправляет запросы на свои серверы.</p><p class="mw-dev-note">Оба вида итогов формируются выбранным профилем подключения без смены модели ролки. При отсутствии профиля движок попросит его выбрать. Ошибка генерации не сохраняет черновик автоматически.</p><div class="mw-connection-test"><strong>Проверка подключения</strong><small>Тестирует текущую модель или сохранённый профиль одним предложением. Ничего не добавляет в историю чата.</small><div class="mw-connection-test-row"><span>Выбранный профиль движка</span><button type="button" data-action="testConnection" ${actionState('connection-test')?.busy?'disabled':''}>${actionButton('connection-test','Проверить','Проверяю…')}</button></div>${actionFeedback('connection-test')}</div>
+ <section class="mw-dev-window" data-dev-window="auditor" ${ui.devTab==="auditor"?"":"hidden"}><div class="mw-dev-window-title">04 · Служебный ИИ · подключение</div><div class="mw-dev-inner"><p class="mw-dev-note">Служебные запросы идут через выбранный профиль и наследуют числовые параметры его пресета; полный пресет и instruct-шаблон не добавляются. Основной профиль RP не переключается. Этот профиль используется для всех служебных задач. Без выбранного профиля генерация не запускается.</p><label>Профиль подключения движка <select data-action="auditorProfile"><option value="">— Выбери профиль —</option>${mawsProfiles(ctx()).map(p=>`<option value="${esc(p.id)}" ${s.auditorProfileId===p.id?'selected':''}>${esc(p.name)}</option>`).join('')}</select></label>${s.auditorProfileId&&!mawsProfiles(ctx()).some(p=>p.id===s.auditorProfileId)?'<small>⚠ Сохранённый профиль сейчас недоступен. Выбери другой.</small>':''}<p class="mw-dev-note">Профиль здесь задаёт API и модель. Лимиты и параметры генерации можно переопределить отдельно для каждой операции во вкладке «Промпты и запросы». Тексты заданий формирует движок. Если профиль подключён к внешнему сервису, фрагменты RP, описания персонажей и лорбука передаются выбранному провайдеру ИИ. MAWS не читает API-ключи и не отправляет запросы на свои серверы.</p><p class="mw-dev-note">Оба вида итогов формируются выбранным профилем подключения без смены модели ролки. При отсутствии профиля движок попросит его выбрать. Ошибка генерации не сохраняет черновик автоматически.</p><div class="mw-connection-test"><strong>Проверка подключения</strong><small>Тестирует текущую модель или сохранённый профиль одним предложением. Ничего не добавляет в историю чата.</small><div class="mw-connection-test-row"><span>Выбранный профиль движка</span><button type="button" data-action="testConnection" ${actionState('connection-test')?.busy?'disabled':''}>${actionButton('connection-test','Проверить','Проверяю…')}</button></div>${actionFeedback('connection-test')}</div>
 </div></section>
  <section class="mw-dev-window" data-dev-window="profile" ${ui.devTab==="profile"?"":"hidden"}><div class="mw-dev-window-title">05 · Профиль и резервная копия</div><div class="mw-dev-inner"><small>Профиль хранит отношения, NPC, календарь, память, открытые и ожидающие истории, автопобочки и архивные результаты. Экспорт JSON создаётся локально и может содержать личные тексты — делись им только с доверенными людьми. Текст переписки экспортируется отдельно средствами SillyTavern.</small><div class="mw-choice"><button data-action="profileExport">↓ Сохранить профиль .json</button><button data-action="profileImport">↑ Загрузить профиль .json</button><button data-action="profileScan">⌕ Просканировать чат</button><button data-action="progressAudit" ${actionState('progress-audit')?.busy?'disabled':''}>${actionButton('progress-audit','↻ Проверить прогресс','Проверяю…')}</button><span class="mw-audit-live" role="status" style="display:block;margin:8px 0;font-size:12px;opacity:.9">${esc(progressAuditStatus)}</span>${actionFeedback('progress-audit')}</div><p class="mw-dev-note">Сканирование не тратит токены и ничего не изменяет: оно сверяет сохранённый снимок со служебными метками в текущей переписке. Кнопка «Проверить прогресс» делает отдельный запрос к модели и засчитывает только подтверждённые цитатами условия активных заданий, не переписывая посты.</p>${ui.scanReport&&ui.scanScope===(lastAssistant(ctx().chat||[])+'|'+(ctx().getCurrentChatId?.()||''))?scanReportHtml(ui.scanReport):''}</div></section>
  <section class="mw-dev-window" data-dev-window="memory" ${ui.devTab==="memory"?"":"hidden"}>
@@ -3873,7 +4043,22 @@ function change(e){if(e.target.matches?.('#mw-source-dialog [data-source-id]')){
 async function submit(e){
  const f=e.target.closest?.('.mw-editform');if(!f||!isMaws(ctx()))return;
  e.preventDefault();const data=new host.FormData(f),kind=f.dataset.form,c=ctx();
-  if(kind==='promptSettings'){
+  if(kind==='requestSettings'){
+    const raw={};
+    for(const id of Object.keys(MAWS_REQUESTS)){
+     raw[id]={};
+     for(const [key,field] of Object.entries(MAWS_REQUEST_FIELDS)){
+      const value=String(data.get('request:'+id+':'+key)??'').trim();
+      if(!value)continue;
+      const n=mawsRequestNumber(value,field);
+      if(n===undefined){host.alert('Некорректное значение: '+MAWS_REQUESTS[id][0]+' · '+field.label);return;}
+      raw[id][key]=n;
+     }
+    }
+    const next=mawsNormalizeRequestOverrides(raw);
+    update(c,x=>{x.requestOverrides=next;});redraw();host.alert('Параметры запросов сохранены для текущего чата.');return;
+   }
+   if(kind==='promptSettings'){
    const next={};
    for(const [id,field] of Object.entries(PROMPT_FIELDS)){
     const value=String(data.get('prompt:'+id)??'').replace(/\r\n/g,'\n');
