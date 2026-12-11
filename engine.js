@@ -2407,7 +2407,7 @@ const STORY_DEFAULT_MARKERS=[
  '\\[MAWS_[^\\]\r\n]*\\]'
 ];
 function mawsSafeUserRegex(pattern,flags='g'){
- if(typeof pattern!=='string'||!pattern.trim()||pattern.length>300||/(\.\*){2,}|(\+|\*)\s*[+*{]/.test(pattern))throw Error('Проверь регулярное выражение: слишком сложное или пустое.');
+ if(typeof pattern!=='string'||!pattern.trim()||pattern.length>300||/(\.\*){2,}|(\+|\*)\s*[+*{]|\([^()]{0,80}[+*][^()]*\)\s*[+*{]/.test(pattern))throw Error('Проверь регулярное выражение: слишком сложное или пустое.');
  return new RegExp(pattern,flags);
 }
 function mawsScenePattern(state){
@@ -2829,6 +2829,8 @@ async function mawsArcTransition(){
  if(/[|\]\r\n]/.test(time+place)||/\[\/?MAWS_INTERVAL\]|\[SCENE_BREAK\||⟦MAWS_|\[MAWS_/.test(playerEvents)){status.textContent='Убери служебные маркеры из полей.';return;}
  const trigger=typeof c.executeSlashCommands==='function'?c.executeSlashCommands.bind(c):typeof host.executeSlashCommands==='function'?host.executeSlashCommands.bind(host):null;
  if(!trigger||generationRunning){status.textContent='Автогенерация /trigger недоступна или генерация уже идёт. Переход не запущен.';return;}
+ const composer=doc.querySelector('#send_textarea');
+ if(String(composer?.value||'').trim()){status.textContent='В поле ввода есть несохранённый текст. Сохрани его перед переходом: /trigger очистит поле ввода.';return;}
  if(read(c).arcWorldbookEnabled&&!read(c).arcWorldbookName){status.textContent='Сначала выбери лорбук арок в настройках сюжетов.';return;}
  if(read(c).arcWorldbookEnabled){
   try{
@@ -3656,7 +3658,7 @@ function openSceneBreakEditor(){
   <div class="mw-formactions"><button type="button" data-scene-save>Сохранить</button><button type="button" data-scene-reset>Вернуть стандартный вид</button><button type="button" data-close>Отмена</button></div>`);
  const field=root.querySelector('[data-scene-html]'),regexField=root.querySelector('[data-scene-pattern]'),preview=root.querySelector('[data-scene-preview]'),status=root.querySelector('[data-scene-status]'),save=root.querySelector('[data-scene-save]');
  const show=()=>{
-  let match;try{match=mawsSafeUserRegex(regexField.value).exec('[SCENE_BREAK|На рассвете|Старая гавань]');}catch(e){status.textContent='Ошибка RegExp: '+String(e.message||e);save.disabled=true;return;}
+  let match;try{match=mawsSafeUserRegex(regexField.value).exec('[SCENE_BREAK|На рассвете|Старая гавань]');if(!match||!(match.groups?.time||match[1])||!(match.groups?.place||match[2]))throw Error('Нужны совпадение и две группы: time/place.');}catch(e){status.textContent='Ошибка RegExp: '+String(e.message||e);save.disabled=true;return;}
   const values={time:match?.groups?.time||match?.[1]||'На рассвете',place:match?.groups?.place||match?.[2]||'Старая гавань'};
   const rendered=sceneBreakContent(field.value,values);
   preview.replaceChildren(rendered.fragment);
@@ -3888,7 +3890,7 @@ function removePack(packId,c,v){update(c,x=>{const pack=x.packs[packId];if(!pack
 
 async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop button');if(skip){
  const pop=doc.getElementById('mw-skip-pop');if(!pop)return;
- if(skip.id==='mw-skip-btn'){invalidateSkip();mawsPrepareArcSkip(false);pop.hidden=!pop.hidden;}
+ if(skip.id==='mw-skip-btn'){delete pop.dataset.mawsAutoOffer;invalidateSkip();mawsPrepareArcSkip(false);pop.hidden=!pop.hidden;}
  else if(skip.id==='mw-skip-close'){if(pop.dataset.mawsAutoOffer==='yes')update(ctx(),s=>s.episodeSwitchPaused=true);delete pop.dataset.mawsAutoOffer;invalidateSkip();pop.hidden=true;redraw();}
  else if(skip.id==='mw-skip-generate')void generateSkipDraft();
  else if(skip.id==='mw-skip-insert'){if(pop.querySelector('#mw-skip-arc')?.checked)void mawsArcTransition();else insertSkipDraft();}
