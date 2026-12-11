@@ -1420,3 +1420,24 @@ to{opacity:1;transform:none}
  #chat .mw-panel .mw-settings-switch select{width:100%}
  #chat .mw-panel .mw-dev-window .mw-dev-inner{padding:9px!important}
 }
+
+
+/* MAWS — dialogue chips for every registered speaker, independent of fandom or card. */
+#chat .mes:not([is_user="true"]) .mes_text :is(strong,b).npc-dialogue[data-mw-speaker]::before{
+  content:attr(data-mw-speaker);
+  display:inline-block;
+  vertical-align:baseline;
+  margin:0 .55em 0 .1em;
+  padding:.14em .45em;
+  border:1px solid currentColor;
+  border-radius:4px;
+  color:inherit;
+  font:700 .65em/1.35 system-ui,-apple-system,"Segoe UI",sans-serif;
+  letter-spacing:.09em;
+  background:color-mix(in srgb,currentColor 8%,transparent);
+  font-style:normal;
+}
+#chat .mes:not([is_user="true"]) .mes_text :is(strong,b).npc-dialogue[data-mw-speaker]{
+  font-family:Georgia,serif;
+  font-weight:600;
+}
