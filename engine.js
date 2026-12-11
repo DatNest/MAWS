@@ -3516,7 +3516,7 @@ async function mawsSpeakerTargetDialog(c){
  let importedColors=0,presetImported=false;
  try{importedColors=await mawsImportSpeakerColorsFromLorebook(c,target);}catch(err){status.textContent='Предупреждение: цвета не загрузились: '+String(err.message||err);}
  try{presetImported=await mawsImportScenePresetFromLorebook(c,target);}catch(err){status.textContent+=' · таймскип: '+String(err.message||err);}
- const ref={book,name:mawsSpeakerEntryName(entry),uid:mawsSpeakerEntryId(entry),contentHash:hash(String(entry.content||''))};update(c,s=>{s.speakerBookRef=ref;});ui.speakerNote='Маркеры привязаны к «'+book+'» → «'+mawsSpeakerEntryName(entry)+'». Цветов: '+importedColors+(presetImported?' · таймскип подключён':'');closeWorkflow();redraw();}catch(err){status.textContent='Не удалось сохранить: '+String(err?.message||err);save.disabled=false;}});
+ const ref={book,name:mawsSpeakerEntryName(entry),uid:mawsSpeakerEntryId(entry),contentHash:hash(String(entry.content||''))};update(c,s=>{s.speakerBookRef=ref;});ui.speakerReadyOpen=true;ui.speakerNote='Маркеры привязаны к «'+book+'» → «'+mawsSpeakerEntryName(entry)+'». Цветов: '+importedColors+(presetImported?' · таймскип подключён':'');closeWorkflow();redraw();}catch(err){status.textContent='Не удалось сохранить: '+String(err?.message||err);save.disabled=false;}});
  if(bookSelect.value)void loadEntries(bookSelect.value);
 }
 function mawsSpeakerEditor(s){
@@ -3531,7 +3531,10 @@ function mawsSpeakerEditor(s){
  return `<section class="mw-speaker-settings" aria-label="Настройки цветов устной речи">
   <div class="mw-speaker-heading"><strong>Цветная речь</strong><small>Только оформление реплик по маркерам. Карточки персонажей, сюжет и правила их поведения не изменяются.</small></div>
    <div class="mw-speaker-target"><span><b>Лорбук и запись маркеров</b><small>${esc(targetLabel)}</small></span><button type="button" data-action="speakerBookChoose">${target?'Изменить':'Выбрать'}</button><button type="button" data-action="speakerPaletteImport" title="Импортировать палитру и при наличии пресет таймскипа из выбранного лорбука">Цвета и таймскип</button>${target?'<button type="button" data-action="speakerBookClear">Отвязать</button>':''}</div>
-  <details class="mw-speaker-ready-group" ${ui.speakerReadyOpen?'open':''}><summary>Существующие маркеры <small>${SPEAKER_CATALOG.length} · нажми, чтобы настроить цвета</small></summary><div class="mw-speaker-ready-grid">${builtin}</div></details>
+  <details class="mw-speaker-ready-group" ${ui.speakerReadyOpen?'open':''}><summary>Существующие маркеры <small>${SPEAKER_CATALOG.length+extras.length} · нажми, чтобы настроить цвета</small></summary><div class="mw-speaker-ready-grid">${builtin}</div>${extras.length?`<div class="mw-speaker-imported-title">Маркеры из лорбука · ${extras.length}</div><div class="mw-speaker-extra-list">${extras.map(item=>`<div class="mw-speaker-entry">
+    <div class="mw-speaker-entry-head"><span class="mw-speaker-swatch" style="background:${item.color}" aria-hidden="true"></span><b>${esc(item.name)}</b><button type="button" class="mw-speaker-marker-rename" data-action="speakerRename" data-speaker="${item.id}" title="Изменить маркер в движке и выбранной записи лорбука" aria-label="Изменить маркер ${esc(item.name)}" ${ui.speakerBusy?'disabled':''}>✎ [${item.id}]</button><input type="color" value="${item.color}" data-action="speakerColor" data-speaker="${item.id}" aria-label="Цвет речи ${esc(item.name)}"><button type="button" data-action="speakerRemove" data-speaker="${item.id}" aria-label="Удалить цвет ${esc(item.name)}">Убрать цвет</button></div>
+   <div class="mw-speaker-copy"><code>${esc(mawsSpeakerLorebookLine(item))}</code><button type="button" data-action="speakerCopy" data-speaker="${item.id}">Копировать</button></div>
+  </div>`).join('')}</div>`:""}</details>
    <div class="mw-speaker-heading"><strong>Другие персонажи</strong><small>Введи имя и выбери цвет. MAWS использует имеющийся маркер или создаст новый в выбранной выше записи.</small></div>
   <form class="mw-editform mw-speaker-create" data-form="speakerCreate">
    <label>Имя персонажа<input name="speakerName" type="text" maxlength="70" required placeholder="Имя персонажа" autocomplete="off" ${ui.speakerBusy?'disabled':''}></label>
@@ -3539,10 +3542,7 @@ function mawsSpeakerEditor(s){
    <button type="submit" ${ui.speakerBusy?'disabled':''}>${ui.speakerBusy?'<span class="mw-spin" aria-hidden="true"></span> Ищу маркер…':'Добавить цвет'}</button>
   </form>
   ${ui.speakerNote?`<p class="mw-speaker-status" role="status">${esc(ui.speakerNote)}</p>`:''}
-  ${extras.map(item=>`<div class="mw-speaker-entry">
-    <div class="mw-speaker-entry-head"><span class="mw-speaker-swatch" style="background:${item.color}" aria-hidden="true"></span><b>${esc(item.name)}</b><button type="button" class="mw-speaker-marker-rename" data-action="speakerRename" data-speaker="${item.id}" title="Изменить маркер в движке и выбранной записи лорбука" aria-label="Изменить маркер ${esc(item.name)}" ${ui.speakerBusy?'disabled':''}>✎ [${item.id}]</button><input type="color" value="${item.color}" data-action="speakerColor" data-speaker="${item.id}" aria-label="Цвет речи ${esc(item.name)}"><button type="button" data-action="speakerRemove" data-speaker="${item.id}" aria-label="Удалить цвет ${esc(item.name)}">Убрать цвет</button></div>
-   <div class="mw-speaker-copy"><code>${esc(mawsSpeakerLorebookLine(item))}</code><button type="button" data-action="speakerCopy" data-speaker="${item.id}">Копировать</button></div>
-  </div>`).join('')}
+
    <small>Нажми на [МАРКЕР], чтобы переименовать его одновременно в движке и выбранной записи лорбука. Старые посты не переписываются. Формат: — [МАРКЕР] <b>Устная речь.</b></small>
  </section>`;
 }
@@ -4090,7 +4090,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
   if(ok){b.textContent='Скопировано';}else host.prompt('Скопируй строку для лорбука:',value);
   return;
  }
-  if(a==='speakerPaletteImport'){void (async()=>{const c=ctx(),target=await mawsResolveSpeakerBook(read(c));const n=await mawsImportSpeakerColorsFromLorebook(c,target),scene=await mawsImportScenePresetFromLorebook(c,target);ui.speakerNote='Цветов из лорбука: '+n+(scene?' · оформление таймскипа применено':' · пресет таймскипа не найден');redraw();})().catch(e=>host.alert(String(e.message||e)));return;}
+  if(a==='speakerPaletteImport'){void (async()=>{const c=ctx(),target=await mawsResolveSpeakerBook(read(c));const n=await mawsImportSpeakerColorsFromLorebook(c,target),scene=await mawsImportScenePresetFromLorebook(c,target);ui.speakerReadyOpen=true;ui.speakerNote='Цветов из лорбука: '+n+(scene?' · оформление таймскипа применено':' · пресет таймскипа не найден');redraw();})().catch(e=>host.alert(String(e.message||e)));return;}
  if(a==='speakerBookChoose'){
    try{await mawsSpeakerTargetDialog(c);}catch(err){host.alert('Не удалось открыть выбор записи: '+String(err?.message||err));}return;
   }
