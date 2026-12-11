@@ -94,8 +94,10 @@ function mawsQuestDates(c,id,q,s=read(c)){
 }
 function mawsQuestTime(t){return [t?.date&&rpDateFormat(t.date),t?.time&&String(t.time).split(' · ')[0]].filter(Boolean).join(' · ')||'Не зафиксировано';}
 const SCENE_RX=/\[SCENE_BREAK\|([^|\]\n]+)\|([^\]\n]+)\]/g;
+function mawsConfiguredSceneRx(){try{return mawsScenePattern(read(ctx()));}catch{return new RegExp(SCENE_RX.source,'g');}}
+function mawsSceneParts(m){return [m?.groups?.time||m?.[1]||'',m?.groups?.place||m?.[2]||''];}
 function rpCalendar(chat,until,base=null){
- const result={date:base?.scene?.dateISO||START_DATE,time:base?.scene?.time||START_SCENE.time,place:base?.scene?.place||START_SCENE.place};let lastClock=rpClock(result.time),skipPending=false;
+ const result={date:base?.scene?.dateISO||START_DATE,time:base?.scene?.time||START_SCENE.time,place:base?.scene?.place||START_SCENE.place};let lastClock=rpClock(result.time),skipPending=false;const sceneRx=mawsConfiguredSceneRx();
  function applyElapsed(minutes){if(minutes===null||!Number.isFinite(minutes)||minutes<1)return;if(lastClock===null){result.time=result.time.replace(/\s*·\s*\+\d+\s*мин.*$/,'')+' · время прошло';return;}const total=lastClock+minutes;result.date=rpAddDays(result.date,Math.floor(total/1440));lastClock=total%1440;result.time=rpFmtClock(lastClock)+' · '+(lastClock<5*60?'Ночь':lastClock<12*60?'Утро':lastClock<17*60?'День':lastClock<22*60?'Вечер':'Ночь');}
  function apply(time,place,ignoreRelative){if(!time&&!place)return;
   if(time){const candidate=rpDateHint(time,result.date,lastClock,ignoreRelative);const dayChanged=candidate.date!==result.date;result.date=candidate.date;
@@ -107,12 +109,12 @@ function rpCalendar(chat,until,base=null){
  for(let i=(base?base.index+1:0);i<=until&&i<chat.length;i++){
   const msg=chat[i],text=mawsRpText(msg?.mes);
   if(user(msg)){
-   const matches=[...text.matchAll(SCENE_RX)];
-   if(matches.length){for(const m of matches)apply(m[1],m[2],false);skipPending=true;continue;}
+   const matches=[...text.matchAll(sceneRx)];
+   if(matches.length){for(const m of matches)apply(...mawsSceneParts(m),false);skipPending=true;continue;}
    const userProse=rpNarratedPassage(text);if(userProse.length){for(const passage of userProse){if(passage.type==='elapsed')applyElapsed(passage.value);else apply(passage.value,null,false);}skipPending=true;}
   }else if(asst(msg)){
-   const breaks=[...text.matchAll(SCENE_RX)],tags=parsedTags(text),scenes=tags.filter(e=>e.kind==='scene'),elapsed=tags.filter(e=>e.kind==='timeDelta');
-   for(const m of breaks)apply(m[1],m[2],skipPending);
+   const breaks=[...text.matchAll(sceneRx)],tags=parsedTags(text),scenes=tags.filter(e=>e.kind==='scene'),elapsed=tags.filter(e=>e.kind==='timeDelta');
+   for(const m of breaks)apply(...mawsSceneParts(m),skipPending);
    if(scenes.length){for(const e of scenes)apply(e.parts[0],e.parts[1],skipPending||breaks.length>0);}
    else if(!breaks.length&&!skipPending){
     // A single elapsed marker counts once per output, even if the narrator repeats the value in prose.
@@ -678,7 +680,7 @@ function scanChatForRecovery(chat,s,v){
  const baseline=hasSnapshot?rawSnapshot.baseIndex:-1;
  const kinds={},quests=new Map();let marked=0,activeMarked=0,ignoredBefore=0,skipCount=0,unknown=0,assistantCount=0;
  for(let i=0;i<=last;i++){
-  const m=chat[i];if(user(m)){if(!String(m.mes||'').matchAll(SCENE_RX).next().done)skipCount++;continue;}
+  const m=chat[i];if(user(m)){if(!String(m.mes||'').matchAll(mawsConfiguredSceneRx()).next().done)skipCount++;continue;}
   if(!asst(m))continue;assistantCount++;
   const raw=mawsRpText(m.mes);
   unknown+=Math.max(0,(raw.match(/⟦MAWS_[A-Z_]+:/g)||[]).length-parsedTags(raw).length);
@@ -1754,7 +1756,7 @@ function sceneEvidence(chat,start,id){
  const dateClues=[],clockClues=[];
  for(let i=Math.max(0,start+1);i<=id;i++){
   const msg=chat[i],t=mawsRpText(msg?.mes);
-  for(const match of t.matchAll(SCENE_RX)){
+  for(const match of t.matchAll(mawsConfiguredSceneRx())){
    time=true;place=true;dateClues.push(match[1]);clockClues.push(match[1]);
   }
   for(const passage of rpNarratedPassage(t)){
@@ -2906,7 +2908,7 @@ function saveSummary(c,id,text,mode='manual'){
 }
 function mawsSummaryCleanPost(msg){
  return mawsRpText(msg?.mes).replace(TAG,'').replace(/<!--(?:.|\n)*?-->/g,'')
-  .replace(SCENE_RX,'').replace(/\[\/?MAWS_INTERVAL\]/g,'').replace(/(?:\n[ \t]*){3,}/g,'\n\n').trim();
+  .replace(mawsConfiguredSceneRx(),'').replace(/\[\/?MAWS_INTERVAL\]/g,'').replace(/(?:\n[ \t]*){3,}/g,'\n\n').trim();
 }
 function mawsSummaryHidden(c,i,msg){
  const e=msg?.extra||{};
@@ -3838,7 +3840,7 @@ for(const el of eligible){const id=Number(el.getAttribute('mesid'));if(!Number.i
  }
  if(!asst(chat[id])){el.querySelectorAll('.mw-panel,.mw-offer-slot').forEach(x=>x.remove());continue;}
  const text=el.querySelector('.mes_text');if(!text)continue;const v=timelineView(c,s,id),latest=id===last;let panel=el.querySelector('.mw-panel');if(!panel){panel=doc.createElement('div');panel.className='mw-panel';text.prepend(panel);}const html=panelHtml(v,s,latest,id);if(panel.__mw_html!==html){const memoryTop=panel.querySelector('.mw-memory-list')?.scrollTop??0;panel.innerHTML=html;panel.__mw_html=html;const memoryList=panel.querySelector('.mw-memory-list');if(memoryList)memoryList.scrollTop=ui.memoryScrollReset?0:memoryTop;if(latest)ui.memoryScrollReset=false;}panel.classList.toggle('mw-is-collapsed',ui.collapsedPanels.has(currentScope(c)+'|'+id));mwBindDirectButtons(panel,id);mwDecorateInteractions(panel);
- const end=v.completions.filter(x=>x.at===id),news=v.news.filter(x=>x.at===id);const rom=v.romanceOffers.find(o=>o.anchor.id===id&&sameSignature(o.anchor.sig,fp(chat[id])));const previousMessage=chat[id-1],skipMatch=previousMessage?.is_user?String(previousMessage.mes||'').matchAll(SCENE_RX).next().value:null;const newsRange=skipMatch?(v.scene.time+' → '+skipMatch[1]):'';const checkReceipt=id===last&&questGoalChecks(v).length?`<small class="mw-check-receipt">${parsedTags(chat[id]?.mes).some(x=>x.kind==='questChecked')?'✓ Проверка целей завершена':'Проверка целей: модель не вернула отметку завершения'}</small>`:'';const markup=checkReceipt+(latest?npcCandidateMarkup(v.npcCandidates):'')+(rom?romanceOfferHtml(rom,v,chat):'')+end.map(x=>completionHtml(x,v,s)).join('')+updateHtml(news,newsRange);
+ const end=v.completions.filter(x=>x.at===id),news=v.news.filter(x=>x.at===id);const rom=v.romanceOffers.find(o=>o.anchor.id===id&&sameSignature(o.anchor.sig,fp(chat[id])));const previousMessage=chat[id-1],skipMatch=previousMessage?.is_user?String(previousMessage.mes||'').matchAll(mawsConfiguredSceneRx()).next().value:null;const newsRange=skipMatch?(v.scene.time+' → '+skipMatch[1]):'';const checkReceipt=id===last&&questGoalChecks(v).length?`<small class="mw-check-receipt">${parsedTags(chat[id]?.mes).some(x=>x.kind==='questChecked')?'✓ Проверка целей завершена':'Проверка целей: модель не вернула отметку завершения'}</small>`:'';const markup=checkReceipt+(latest?npcCandidateMarkup(v.npcCandidates):'')+(rom?romanceOfferHtml(rom,v,chat):'')+end.map(x=>completionHtml(x,v,s)).join('')+updateHtml(news,newsRange);
  let holder=el.querySelector('.mw-offer-slot');if(markup){if(!holder){holder=doc.createElement('div');holder.className='mw-offer-slot';text.parentElement.appendChild(holder);}if(holder.__mw_html!==markup){holder.innerHTML=markup;holder.__mw_html=markup;}mwDecorateInteractions(holder);}else holder?.remove();mawsDecorateOnce(el,chat[id],true,s.speakerStyles,s.sceneBreakHtml||DEFAULT_SCENE_BREAK_HTML);
  }root.querySelectorAll('.mw-panel,.mw-offer-slot').forEach(el=>{if(!el.closest('.mes[mesid]'))el.remove();});
  if(chatScrollPending&&chat.length&&root.querySelector('.mes[mesid="'+(chat.length-1)+'"]')){
