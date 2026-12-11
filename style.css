@@ -1353,9 +1353,9 @@ to{opacity:1;transform:none}
 #chat .mw-panel,
 .mw-popup .mw-popup-panel,
 .mw-workflow .mw-popup-panel{
- color:var(--SmartThemeBodyColor,#e6e9eb)!important;
- background:var(--SmartThemeBlurTintColor,#242c35)!important;
- border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ color:var(--maws-color-9,var(--SmartThemeBodyColor,#e6e9eb))!important;
+ background:var(--maws-color-0,var(--SmartThemeBlurTintColor,#242c35))!important;
+ border-color:var(--maws-color-17,var(--SmartThemeBorderColor,rgba(170,170,170,.4)))!important;
  font-family:inherit!important;
  text-shadow:none!important;
 }
@@ -1367,14 +1367,14 @@ to{opacity:1;transform:none}
 #chat .mw-panel .mw-dev-window,
 #chat .mw-panel .mw-quest-window-content{
  color:var(--SmartThemeBodyColor,inherit)!important;
- border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ border-color:var(--maws-color-17,var(--SmartThemeBorderColor,rgba(170,170,170,.4)))!important;
  background:transparent!important;
 }
 #chat .mw-panel :is(.mw-tabs button,.mw-quest-window,.mw-settings-switch select,.mw-quest-control,.mw-quest-call),
 .mw-popup .mw-popup-panel :is(button,input,textarea,select){
  font-family:inherit!important;
  color:var(--SmartThemeBodyColor,#e9e9e9)!important;
- border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ border-color:var(--maws-color-17,var(--SmartThemeBorderColor,rgba(170,170,170,.4)))!important;
  background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#202124) 87%,var(--SmartThemeBodyColor,#ddd) 13%)!important;
  border-radius:9px!important;
 }
@@ -1385,7 +1385,7 @@ to{opacity:1;transform:none}
 }
 #chat .mw-panel :is(.mw-qcard,.mw-maincard,.mw-npc-card,.mw-arc-page,.mw-dev-inner),
 .mw-popup .mw-story-reader-preview{
- border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ border-color:var(--maws-color-17,var(--SmartThemeBorderColor,rgba(170,170,170,.4)))!important;
  background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#202124) 94%,var(--SmartThemeBodyColor,#ddd) 6%)!important;
  color:var(--SmartThemeBodyColor,inherit)!important;
 }
@@ -1397,7 +1397,7 @@ to{opacity:1;transform:none}
 #chat .mw-panel .mw-next-episode{
  display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
  margin:7px 0 12px;padding:12px;
- border:1px solid var(--SmartThemeBorderColor,rgba(170,170,170,.4));border-radius:11px;
+ border:1px solid var(--maws-color-17,var(--SmartThemeBorderColor,rgba(170,170,170,.4)));border-radius:11px;
  background:color-mix(in srgb,var(--SmartThemeQuoteColor,#d8bc87) 8%,transparent);
 }
 #chat .mw-panel .mw-next-episode button{
