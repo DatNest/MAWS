@@ -94,6 +94,11 @@ function mawsQuestDates(c,id,q,s=read(c)){
 }
 function mawsQuestTime(t){return [t?.date&&rpDateFormat(t.date),t?.time&&String(t.time).split(' · ')[0]].filter(Boolean).join(' · ')||'Не зафиксировано';}
 const SCENE_RX=/\[SCENE_BREAK\|([^|\]\n]+)\|([^\]\n]+)\]/g;
+const STORY_DEFAULT_MARKERS=[
+ '⟦MAWS_[^⟧\r\n]*⟧',
+ '\\[\\/?MAWS_INTERVAL\\]',
+ '\\[MAWS_[^\\]\r\n]*\\]'
+];
 function mawsConfiguredSceneRx(){try{return mawsScenePattern(read(ctx()));}catch{return new RegExp(SCENE_RX.source,'g');}}
 function mawsSceneParts(m){return [m?.groups?.time||m?.[1]||'',m?.groups?.place||m?.[2]||''];}
 function rpCalendar(chat,until,base=null){
@@ -2401,11 +2406,6 @@ function nextMainQuest(v){
   !(v.retiredIds||[]).includes(id)&&(v.defs[id].requires||[]).every(dep=>dep.statuses?.includes(v.quests[dep.quest]?.status)))||null;
 }
 
-const STORY_DEFAULT_MARKERS=[
- '⟦MAWS_[^⟧\r\n]*⟧',
- '\\[\\/?MAWS_INTERVAL\\]',
- '\\[MAWS_[^\\]\r\n]*\\]'
-];
 function mawsSafeUserRegex(pattern,flags='g'){
  if(typeof pattern!=='string'||!pattern.trim()||pattern.length>300||/(\.\*){2,}|(\+|\*)\s*[+*{]|\([^()]{0,80}[+*][^()]*\)\s*[+*{]/.test(pattern))throw Error('Проверь регулярное выражение: слишком сложное или пустое.');
  return new RegExp(pattern,flags);
