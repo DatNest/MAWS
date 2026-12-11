@@ -1511,7 +1511,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={mawsPaletteFromLorebook,mawsSafeUserRegex,mawsScenePattern,mawsSceneToText,mawsStoryCleanPost,mawsArcMarker,mawsArcEnabled,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,replaceSpeechMarkerLine,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate};
+ const api={mawsScenePresetFromLoreEntry,mawsPaletteFromLorebook,mawsSafeUserRegex,mawsScenePattern,mawsSceneToText,mawsStoryCleanPost,mawsArcMarker,mawsArcEnabled,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,replaceSpeechMarkerLine,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -3459,6 +3459,32 @@ async function mawsImportSpeakerColorsFromLorebook(c=ctx(),target=null){
  update(c,state=>{state.speakerStyles=normalizeSpeakerStyles([...(state.speakerStyles||[]).filter(x=>!ids.has(x.id)),...colors]);});
  return colors.length;
 }
+
+function mawsScenePresetFromLoreEntry(content){
+ let data;try{data=JSON.parse(String(content||''));}catch{return null;}
+ if(data?.format!=='maws-scene-style-preset'||data?.format_version!==1)return null;
+ const pattern=String(data.sceneBreakPattern||''),
+       html=String(data.sceneBreakHtml||'');
+ if(!pattern||pattern.length>300||!html||html.length>8000)throw Error('Пресет оформления таймскипа слишком длинный или пустой.');
+ const match=mawsSafeUserRegex(pattern).exec('[SCENE_BREAK|At dawn|The harbor]');
+ if(!match||!(match.groups?.time||match[1])||!(match.groups?.place||match[2]))throw Error('RegExp пресета должен распознавать время и место двумя группами.');
+ if(!html.includes('{{time}}')||!html.includes('{{place}}'))throw Error('В HTML таймскипа должны быть {{time}} и {{place}}.');
+ return {pattern,html};
+}
+async function mawsImportScenePresetFromLorebook(c=ctx(),target=null){
+ const scope=currentScope(c),entry=target||await mawsResolveSpeakerBook(read(c));
+ if(!entry)throw Error('Сначала выбери лорбук маркеров.');
+ const get=mawsWorldApi('getWorldbook');if(!get)throw Error('Tavern Helper не предоставляет чтение лорбуков.');
+ const records=await get(entry.book);if(!Array.isArray(records))throw Error('Не удалось прочитать записи лорбука.');
+ const tagged=records.filter(e=>String(e?.name||e?.comment||'').includes('[MAWS_STYLE_PRESET]'));
+ if(!tagged.length)return false;
+ if(tagged.length!==1)throw Error('Найдено несколько пресетов оформления в одном лорбуке.');
+ const preset=mawsScenePresetFromLoreEntry(tagged[0].content);
+ if(!preset)throw Error('Неизвестный формат пресета оформления таймскипа.');
+ if(scope!==currentScope(ctx()))throw Error('Чат изменился, настройка не применена.');
+ update(c,x=>{x.sceneBreakPattern=preset.pattern;x.sceneBreakHtml=preset.html;});
+ return true;
+}
 function mawsSpeakerLorebookLine(item){return item.id+' = '+item.name;}
 async function mawsSpeakerTargetDialog(c){
  const list=mawsWorldApi('getWorldbookNames'),get=mawsWorldApi('getWorldbook');if(!list||!get)throw Error('Tavern Helper не предоставляет список и чтение лорбуков.');
@@ -3481,7 +3507,7 @@ function mawsSpeakerEditor(s){
  const extras=styles.filter(x=>!DIALOGUE_SPEAKERS.has(x.id));
  return `<section class="mw-speaker-settings" aria-label="Настройки цветов устной речи">
   <div class="mw-speaker-heading"><strong>Цветная речь</strong><small>Только оформление реплик по маркерам. Карточки персонажей, сюжет и правила их поведения не изменяются.</small></div>
-   <div class="mw-speaker-target"><span><b>Лорбук и запись маркеров</b><small>${esc(targetLabel)}</small></span><button type="button" data-action="speakerBookChoose">${target?'Изменить':'Выбрать'}</button><button type="button" data-action="speakerPaletteImport" title="Взять индивидуальные цвета из записи лорбука">Цвета из лорбука</button>${target?'<button type="button" data-action="speakerBookClear">Отвязать</button>':''}</div>
+   <div class="mw-speaker-target"><span><b>Лорбук и запись маркеров</b><small>${esc(targetLabel)}</small></span><button type="button" data-action="speakerBookChoose">${target?'Изменить':'Выбрать'}</button><button type="button" data-action="speakerPaletteImport" title="Импортировать палитру и при наличии пресет таймскипа из выбранного лорбука">Цвета и таймскип</button>${target?'<button type="button" data-action="speakerBookClear">Отвязать</button>':''}</div>
   <details class="mw-speaker-ready-group" ${ui.speakerReadyOpen?'open':''}><summary>Существующие маркеры <small>${SPEAKER_CATALOG.length} · нажми, чтобы настроить цвета</small></summary><div class="mw-speaker-ready-grid">${builtin}</div></details>
    <div class="mw-speaker-heading"><strong>Другие персонажи</strong><small>Введи имя и выбери цвет. MAWS использует имеющийся маркер или создаст новый в выбранной выше записи.</small></div>
   <form class="mw-editform mw-speaker-create" data-form="speakerCreate">
@@ -4041,7 +4067,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
   if(ok){b.textContent='Скопировано';}else host.prompt('Скопируй строку для лорбука:',value);
   return;
  }
-  if(a==='speakerPaletteImport'){void mawsImportSpeakerColorsFromLorebook(ctx()).then(n=>{ui.speakerNote='Цвета из лорбука применены: '+n;redraw();}).catch(e=>host.alert(String(e.message||e)));return;}
+  if(a==='speakerPaletteImport'){void (async()=>{const c=ctx(),target=await mawsResolveSpeakerBook(read(c));const n=await mawsImportSpeakerColorsFromLorebook(c,target),scene=await mawsImportScenePresetFromLorebook(c,target);ui.speakerNote='Цветов из лорбука: '+n+(scene?' · оформление таймскипа применено':' · пресет таймскипа не найден');redraw();})().catch(e=>host.alert(String(e.message||e)));return;}
  if(a==='speakerBookChoose'){
    try{await mawsSpeakerTargetDialog(c);}catch(err){host.alert('Не удалось открыть выбор записи: '+String(err?.message||err));}return;
   }
