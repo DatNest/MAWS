@@ -1127,7 +1127,7 @@ function currentFocusPrompt(v,chat=[]){
  if(relationsOn&&actors.length)lines.push('При значимом изменении отношения к {{user}} добавь ⟦MAWS_SOCIAL:ID:+N⟧ или ⟦MAWS_SOCIAL:ID:-N⟧, N от 1 до 8. Без перемены метка не нужна. ID: '+actors.map(p=>p.id).join(', ')+'.');
  const bridge=read(ctx()).arcTransition;
  if(bridge&&Number.isInteger(bridge.after)&&lastAssistant(chat)<=bridge.after+1){
-  lines.push('ОТКРЫВАЮЩИЙ ПОСТ НОВОЙ АРКИ. Арка: '+bridge.to+'. Время: '+bridge.time+'. Место: '+bridge.place+'. События персонажа игрока за время перехода: '+(bridge.playerEvents||'не указаны')+'. Кратко опиши, как прошло пропущенное время, какие установленные ранее события произошли в мире и как изменились окружающие персонажи, используя активный арочный лорбук и факты текущего чата. Приведи повествование к началу нового эпизода. Сохраняй уже сыгранные изменения отношений. Не добавляй решения, поступки и внутренние чувства {{user}} от себя.');
+  lines.push('ОТКРЫВАЮЩИЙ ПОСТ НОВОЙ АРКИ. Арка: '+bridge.to+'. Время: '+bridge.time+'. Место: '+bridge.place+'. События персонажа игрока за время перехода: '+(bridge.playerEvents||'не указаны')+'. Кратко опиши, как прошло пропущенное время, какие установленные ранее события произошли в мире и как изменились окружающие персонажи, используя активный арочный лорбук и факты текущего чата. Начни отдельный полноценный ответ повествователя с метки [SCENE_BREAK|'+bridge.time+'|'+bridge.place+'] на первой строке. Затем напиши краткое резюме сыгранного, таймскип, новую атмосферу и конкретную интересную ситуацию или проблему, которую можно играть прямо сейчас. Сохраняй уже сыгранные изменения отношений. Не добавляй решения, поступки и внутренние чувства {{user}} от себя.');
  }
  const checks=questCheckPrompt(v);if(checks)lines.push(checks);
  return lines.join('\n');
@@ -2765,8 +2765,8 @@ async function mawsArcTransition(){
  const playerEvents=popup.querySelector('#mw-skip-draft').value.trim();
  if(!time||!place){status.textContent='Укажи время и место новой сцены.';return;}
  if(/[|\]\r\n]/.test(time+place)||/\[\/?MAWS_INTERVAL\]|\[SCENE_BREAK\||⟦MAWS_|\[MAWS_/.test(playerEvents)){status.textContent='Убери служебные маркеры из полей.';return;}
- const send=doc.getElementById('send_but');
- if(!send||send.disabled){status.textContent='Кнопка отправки SillyTavern недоступна. Можно использовать обычный скип.';return;}
+ const trigger=typeof c.executeSlashCommands==='function'?c.executeSlashCommands.bind(c):typeof host.executeSlashCommands==='function'?host.executeSlashCommands.bind(host):null;
+ if(!trigger||generationRunning){status.textContent='Автогенерация /trigger недоступна или генерация уже идёт. Переход не запущен.';return;}
  if(read(c).arcWorldbookEnabled&&!read(c).arcWorldbookName){status.textContent='Сначала выбери лорбук арок в настройках сюжетов.';return;}
  if(read(c).arcWorldbookEnabled){
   try{
@@ -2788,10 +2788,8 @@ async function mawsArcTransition(){
   if(read(c).arcWorldbookEnabled)await mawsArcBookSync(c,true);
   if(scope!==currentScope(ctx()))throw Error('Чат изменился.');
   await promptSync();
-  const message='\n[SCENE_BREAK|'+time+'|'+place+']'+(playerEvents?'\n[MAWS_INTERVAL]\n'+playerEvents+'\n[/MAWS_INTERVAL]':'')+'\n';
-  if(!composerInsert(message))throw Error('Не найдено поле сообщения.');
   invalidateSkip();popup.hidden=true;delete popup.dataset.mawsAutoOffer;popup.querySelector('#mw-skip-draft').value='';
-  send.click();
+  await trigger('/trigger');
  }catch(err){status.textContent='Ошибка перехода: '+String(err?.message||err);}
  finally{submit.disabled=false;}
 }
