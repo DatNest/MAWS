@@ -3831,6 +3831,21 @@ function renderTextDecorations(el,dialogue=true,speakerStyles=[],sceneHtml=DEFAU
    strong.dataset.mwSpeaker=speaker;
   }
  }
+ // Existing replies may be plain Markdown: — [SPEAKER] Dialogue, without **bold**.
+ // Honor that common format as well; only the named speaker receives styling.
+ for(const block of root.querySelectorAll('p,li,blockquote')){
+  if(block.querySelector('[data-mw-speaker]')||block.closest('pre,code,textarea,script,style,.mw-panel,.mw-offer,.mw-scene-divider'))continue;
+  const texts=doc.createTreeWalker(block,host.NodeFilter.SHOW_TEXT);let first=null;
+  while((first=texts.nextNode())&&!first.nodeValue.trim()){}
+  if(!first||first.parentElement?.closest('pre,code,textarea,script,style'))continue;
+  const match=/^\s*(?:[—–-]\s*)?\[([A-Z][A-Z0-9_]*)\]\s*/u.exec(first.nodeValue);
+  const marker=match?.[1];
+  if(!marker||(!customColors.has(marker)&&!DIALOGUE_SPEAKERS.has(marker)))continue;
+  first.nodeValue=first.nodeValue.slice(match[0].length);
+  const span=doc.createElement('span');span.classList.add('npc-dialogue','npc-'+marker);span.dataset.mwSpeaker=marker;
+  while(block.firstChild)span.append(block.firstChild);
+  block.append(span);
+ }
  for(const bold of root.querySelectorAll('[data-mw-speaker]')){
   const color=customColors.get(bold.dataset.mwSpeaker),previous=bold.__mwDialogueColor;
   const stillApplied=previous&&bold.style.getPropertyValue('color')===previous.applied&&bold.style.getPropertyPriority('color')==='important';
