@@ -1322,7 +1322,7 @@ function mainPlanPrompt(v,direction,memory,posts){
   promptValue(v,'planning.premise'), promptValue(v,'planning.main'),
   'Ответ строго JSON по структуре: '+JSON.stringify(format)+'. Нужны игровые цели и отдельно возможные развязки. Названия и пояснения пиши по смыслу. subject: persona, any или world. Жанры: '+QUEST_GENRES.join(', ')+'.',
   'Используй переданные материалы как данные игры.',
-  'Пожелание игрока: '+JSON.stringify(direction),
+  'Пожелание игрока — ОБЯЗАТЕЛЬНЫЙ сюжетный центр, если задано. Создай именно эту историю, не заменяя её случайной линией. Объясни прямую связь в поле rationale. Пожелание: '+JSON.stringify(direction),
   'Память игры: '+JSON.stringify(storyContext(v)),
   'Лорбук: '+JSON.stringify(memory),
   'Последние посты: '+JSON.stringify(posts)
@@ -1385,10 +1385,11 @@ function normalizeGeneratedPlan(data,title=''){
 function openMainPlanner(){
  const c=ctx(),scope=currentScope(c),anchor=lastAssistant(c.chat||[]),stamp=storyStamp(c);
  const readyId=nextMainQuest(getView(c)),ready=readyId?getView(c).defs[readyId]:null;
- const root=openWorkflow('Сюжетная арка',`${ready?`<section><strong>${esc(ready.title)}</strong><p>${esc(ready.short||'')}</p><button data-ready>Начать готовую историю</button></section>`:''}<p>Предложение опирается на сыгранное. Можно попросить о прогулке, спокойном дне или продолжении интересующей темы.</p><label>Пожелание <textarea data-direction rows="3" placeholder="Например: знакомый персонаж показывает {{user}} город, а выбор маршрута остаётся игроку"></textarea></label><label>Дополнительный лорбук памяти <select data-book><option value="">Только память чата</option></select></label><div class="mw-formactions"><button data-generate>Предложить арку</button><button data-apply disabled>Начать эту арку</button></div><p data-status role="status"></p><div data-preview></div>`);
+ const root=openWorkflow('Сюжетная арка',`${ready?`<section><strong>${esc(ready.title)}</strong><p>${esc(ready.short||'')}</p><button data-ready>Начать готовую историю</button></section>`:''}<p>Предложение опирается на сыгранное. Можно попросить о прогулке, спокойном дне или продолжении интересующей темы.</p><label>Пожелание <textarea data-direction rows="3" placeholder="Например: знакомый персонаж показывает {{user}} город, а выбор маршрута остаётся игроку"></textarea></label><button type="button" data-reader-settings>⚙ Настроить чтение постов и меток</button><label>Дополнительный лорбук памяти <select data-book><option value="">Только память чата</option></select></label><div class="mw-formactions"><button data-generate>Предложить арку</button><button data-apply disabled>Начать эту арку</button></div><p data-status role="status"></p><div data-preview></div>`);
  const find=selector=>root.querySelector(selector);
  const direction=find('[data-direction]'),book=find('[data-book]'),generate=find('[data-generate]'),apply=find('[data-apply]'),status=find('[data-status]'),preview=find('[data-preview]');
  let proposal=null,request=0;
+ find('[data-reader-settings]').onclick=()=>openStoryReaderSettings();
  const valid=()=>root.isConnected&&!stopped&&currentScope(ctx())===scope&&storyStamp(ctx())===stamp;
  const invalidate=()=>{request++;proposal=null;apply.disabled=true;generate.disabled=false;preview.replaceChildren();status.textContent='';};
  direction.oninput=book.onchange=invalidate;
@@ -1428,6 +1429,15 @@ function openMainPlanner(){
    if(!pending())return;
    const data=planningReply(raw,'plan');
    const arcs=normalizeGeneratedPlan(data,planningText(data.title,data.name));
+   if(wish){
+    status.textContent='Проверяю соответствие твоей идее…';
+    const candidate={title:data.title,short:data.short,arcs};
+    const instruction='Проверь, соответствует ли сюжет конкретному пожеланию игрока. Сюжет должен строиться вокруг пожелания, а не лишь упоминать его. Ответь строго JSON: {"matches":true/false,"reason":"короткая причина"}. Пожелание: '+JSON.stringify(wish)+'; сюжет: '+JSON.stringify(candidate).slice(0,12500);
+    const reply=await mawsServiceRequest(now,state,instruction,450,'main-plan');
+    if(!pending())return;
+    const verdict=jsonObjectFromModel(reply);
+    if(verdict?.matches!==true)throw Error('Сюжет не соответствует идее: '+String(verdict?.reason||'попробуй пересоздать').slice(0,250));
+   }
    const title=planningText(data.title,data.name,arcs[0].title);
    const short=planningText(data.short,data.description,data.premise,data.hook);
    const id='MAIN_'+hash(scope+'|'+JSON.stringify([title,short,arcs])).toUpperCase();
@@ -2404,6 +2414,41 @@ function sideRecentPosts(c){
  }
  return out;
 }
+
+function openStoryReaderSettings(){
+ const c=ctx(),scope=currentScope(c),state=read(c);
+ const root=openWorkflow('Чтение постов и метки',[
+  '<p>MAWS читает только ролевые сообщения. Настройки применяются к генерации сюжетов и побочных историй.</p>',
+  '<label>Сколько последних постов читать? <input data-count type="number" min="1" max="100" value="'+esc(state.storyPostCount??14)+'"></label>',
+  '<label>Максимум символов на пост <input data-chars type="number" min="250" max="20000" value="'+esc(state.storyPostChars??1900)+'"></label>',
+  '<label><input data-strip type="checkbox" '+(state.storyStripMarkers!==false?'checked':'')+'> Очищать служебные метки</label>',
+  '<label>RegExp-правила · по одному в строке<textarea data-patterns rows="5" spellcheck="false">'+esc((state.storyMarkerPatterns||STORY_DEFAULT_MARKERS).join('\n'))+'</textarea></label>',
+  '<p>Метка таймскипа преобразуется в обычный текст отдельно, перед очисткой.</p>',
+  '<label>Проверить на примере<textarea data-sample rows="3" spellcheck="false">[SCENE_BREAK|утро|лагерь]\n⟦MAWS_MEM:test⟧ Аанг предложил прогулку.</textarea></label>',
+  '<pre data-preview class="mw-story-reader-preview"></pre><p data-error role="status"></p>',
+  '<div class="mw-formactions"><button type="button" data-save>Сохранить</button><button type="button" data-reset>Стандартные правила</button><button type="button" data-close>Отмена</button></div>'
+ ].join(''));
+ const count=root.querySelector('[data-count]'),chars=root.querySelector('[data-chars]'),
+  strip=root.querySelector('[data-strip]'),patterns=root.querySelector('[data-patterns]'),
+  sample=root.querySelector('[data-sample]'),preview=root.querySelector('[data-preview]'),error=root.querySelector('[data-error]');
+ const current=()=>patterns.value.split('\n').map(x=>x.trim()).filter(Boolean);
+ const paint=()=>{
+  try{
+   const rules=current();if(rules.length>20)throw Error('Максимум 20 правил.');
+   for(const pattern of rules)mawsSafeUserRegex(pattern);
+   const draft={...read(ctx()),storyStripMarkers:strip.checked,storyMarkerPatterns:rules};
+   preview.textContent=mawsStoryCleanPost(sample.value,draft);error.textContent='';
+   root.querySelector('[data-save]').disabled=false;
+  }catch(e){error.textContent='Ошибка RegExp: '+String(e.message||e);root.querySelector('[data-save]').disabled=true;}
+ };
+ for(const el of [count,chars,strip,patterns,sample])el.addEventListener('input',paint);
+ root.querySelector('[data-reset]').onclick=()=>{patterns.value=STORY_DEFAULT_MARKERS.join('\n');paint();};
+ root.querySelector('[data-save]').onclick=()=>{
+  if(scope!==currentScope(ctx()))return;
+  update(ctx(),s=>{s.storyPostCount=clamp(+count.value||14,1,100);s.storyPostChars=clamp(+chars.value||1900,250,20000);s.storyStripMarkers=strip.checked;s.storyMarkerPatterns=current();});
+  closeWorkflow();redraw();
+ };paint();
+}
 function authoredSideChoices(v,s){
  const unavailable=[],available=[];
  const skipped=new Set([...(s.skippedAuthoredSides||[]),...(s.retiredIds||[]),...(v.retiredIds||[])]);
@@ -3366,7 +3411,7 @@ function directorTab(v,s){
  const edit=ui.editStory&&v.defs[ui.editStory]&&`<div class="mw-json-editor"><b>Редактор: ${esc(v.defs[ui.editStory].title)}</b><small>Редактируй playerHint, directorPrompt и complete_when у каждой видимой цели. ID уже открытых арок и целей менять нельзя.</small><textarea id="mw-story-json" spellcheck="false">${esc(JSON.stringify(({id:ui.editStory,title:v.defs[ui.editStory].title,short:v.defs[ui.editStory].short,genre:v.defs[ui.editStory].genre,buddy:v.defs[ui.editStory].buddy,arcs:arcDefinitions(v.defs[ui.editStory],ui.editStory)}),null,2))}</textarea><div class="mw-choice"><button data-action="saveStory" data-quest="${esc(ui.editStory)}">Сохранить правки</button><button data-action="cancelStory">Закрыть</button></div></div>`;
  return `<nav class="mw-dev-nav" role="tablist" aria-label="Разделы панели разработчика">${[['prompts','Промпты'],['stories','Сюжеты'],['theme','Оформление'],['auditor','Служебный ИИ'],['profile','Профиль'],['memory','Память и NPC']].map(([key,label])=>`<button type="button" role="tab" aria-selected="${ui.devTab===key}" data-action="devTab" data-dev-tab="${key}" class="mw-dev-tab ${ui.devTab===key?'mw-dev-tab-on':''}">${label}</button>`).join('')}</nav>
  <section class="mw-dev-window" data-dev-window="prompts" ${ui.devTab==="prompts"?"":"hidden"}><div class="mw-dev-window-title">01 · Промпты движка</div><div class="mw-dev-inner">${promptEditor(s)}</div></section>
- <section class="mw-dev-window" data-dev-window="stories" ${ui.devTab==="stories"?"":"hidden"}><div class="mw-dev-window-title">02 · Мануальная режиссура</div><div class="mw-dev-inner"><p class="mw-dev-note">Сюжеты отдельно от движка. Удаление из библиотеки не стирает уже сыгранные итоги; активный сценарий остаётся доступным до завершения.</p><div class="mw-choice"><button data-action="packImport">＋ Добавить сюжетный пакет</button><button data-action="storyExportAll">↓ Экспорт библиотеки</button></div>
+ <section class="mw-dev-window" data-dev-window="stories" ${ui.devTab==="stories"?"":"hidden"}><div class="mw-dev-window-title">02 · Мануальная режиссура</div><div class="mw-dev-inner"><p class="mw-dev-note">Сюжеты отдельно от движка. Удаление из библиотеки не стирает уже сыгранные итоги; активный сценарий остаётся доступным до завершения.</p><div class="mw-choice"><button data-action="storyReaderSettings">⚙ Чтение постов и метки</button><button data-action="packImport">＋ Добавить сюжетный пакет</button><button data-action="storyExportAll">↓ Экспорт библиотеки</button></div>
  <div class="mw-arc-worldbook"><label><input type="checkbox" data-action="arcWorldbookEnabled" ${s.arcWorldbookEnabled?'checked':''}> Включать записи лорбука по текущей сюжетной арке</label><label>Арочный лорбук <select data-action="arcWorldbookBook"><option value="">— Выбери —</option>${mawsWorldbooks.map(name=>'<option value="'+esc(name)+'" '+(s.arcWorldbookName===name?'selected':'')+'>'+esc(name)+'</option>').join('')}</select></label><button type="button" data-action="worldbooksRefresh">↻ Обновить список</button><small>Управляются только записи [MAWS_SHARED] и [MAWS_ARC:ID:arc].</small></div>
   ${Object.values(s.packs||{}).map(p=>`<div class="mw-pack-installed">${esc(p.title)} · v${esc(p.version)} · ${p.quests.length} заданий <button data-action="packExport" data-pack="${esc(p.id)}">Экспорт</button><button data-action="packReplace" data-pack="${esc(p.id)}">Заменить</button><button data-action="packRemove" data-pack="${esc(p.id)}">Удалить</button></div>`).join('')||'<small>Пакетов пока нет</small>'}
  <div class="mw-manual-list">${allStories.map(([id,d])=>`<div class="mw-manual-row"><span>${esc(d.title)} <small>${esc(id)}</small></span><div><button data-action="storyEdit" data-quest="${esc(id)}">Правка</button><button data-action="storyExport" data-quest="${esc(id)}">Экспорт</button><button data-action="storyRemove" data-quest="${esc(id)}">Убрать</button></div></div>`).join('')}</div>${edit||''}</div></section>
@@ -3941,6 +3986,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='profileExport'){saveJson('MAWS_PROFILE_'+new Date().toISOString().slice(0,10)+'.json',makeProfile(s,v,c.getCurrentChatId?.()));return;}
  if(a==='profileImport'){const chatId=c.getCurrentChatId?.(),filePromise=readJsonFile('profile');filePromise.then(p=>{if(!p)return;try{const now=ctx();if((now.getCurrentChatId?.()||'')!==(chatId||''))throw Error('За время импорта вы сменили чат');const valid=validateProfile(p),sum=valid.summary||{};const active=Object.values(v.quests).filter(q=>q.status==='active').length;const question=`Восстановить профиль?\nАктивно: ${sum.active||0} · в очереди: ${sum.queued||0} · архив: ${sum.archived||0} · NPC: ${sum.npcs||0} · автопобочки: ${sum.generated||0}.\nТекущий профиль заменится, текст чата не изменится. Рекомендуется сохранить резервную копию.`;if(!host.confirm(question))return;saveJson('MAWS_BACKUP_BEFORE_IMPORT.json',makeProfile(read(now),getView(now),now.getCurrentChatId?.()));store(now,applyImportedProfile(valid,now.chat||[]));ui.editStory=null;ui.scanReport=null;ui.scanScope=null;redraw();host.alert('Профиль восстановлен. Продолжайте историю с текущего сообщения.');}catch(err){host.alert('Ошибка восстановления: '+(err.message||err));}});return;}
  if(a==='sceneBreakEditor'){openSceneBreakEditor();return;}
+ if(a==='storyReaderSettings'){openStoryReaderSettings();return;}
  if(a==='themeExport'){saveJson('MAWS_PALETTE.json',{format:'maws-ui-theme',format_version:1,theme:themeValues(s.theme)});return;}
  if(a==='themeImport'){readJsonFile('theme',50000).then(data=>{if(!data)return;try{if(data.format!=='maws-ui-theme'||data.format_version!==1||!data.theme)throw Error('Неверный файл оформления');const next=themeValues(data.theme);update(ctx(),x=>x.theme=next);applyTheme(next);redraw();}catch(err){host.alert('Ошибка импорта палитры: '+err.message);}});return;}
  if(a==='themeReset'){if(host.confirm('Сбросить только цвета и шрифт панели MAWS?')){update(c,x=>x.theme={});applyTheme({});redraw();}return;}
