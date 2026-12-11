@@ -1228,19 +1228,33 @@ async function storyMemoryBooks(c){
  if(charBooks){const books=await charBooks('current');names.push(books?.primary,...(books?.additional||[]));}
  return [...new Set(names.filter(x=>typeof x==='string'&&x.trim()))];
 }
-function storyMemoryEntries(entries,book,state,chatId){
+function storyMemoryEntries(entries,book,state,chatId,focus=''){
  if(!Array.isArray(entries))throw Error('Лорбук памяти вернул неверные данные.');
  const refs=Object.values(state.questMemoryRefs||{}).filter(r=>r?.book===book);
  const marker=new RegExp('MAWS_(?:AVATAR_)?QUEST_[A-Z0-9_]+_'+hash(String(chatId||''))+'(?:$|\\s)');
  const own=e=>refs.some(r=>r.name===e.name&&(r.uid==null||r.uid===e.uid))||marker.test(String(e.name||''));
- const result=entries.filter(e=>typeof e?.content==='string'&&e.content.trim()&&(own(e)||e.enabled!==false&&!/MAWS_(?:AVATAR_)?QUEST_/.test(String(e.name||''))));
- const text=result.map(e=>'### '+String(e.name||'Запись')+'\n'+e.content.trim()).join('\n\n');
- return {text,count:result.length};
+ const permitted=entries.filter(e=>typeof e?.content==='string'&&e.content.trim()&&e.enabled!==false&&
+  (own(e)||!/MAWS_(?:AVATAR_)?QUEST_/.test(String(e.name||''))));
+ const tokens=[...new Set(String(focus).toLocaleLowerCase().match(/[\p{L}\p{N}]{4,}/gu)||[])].slice(0,40);
+ const ranked=permitted.map(e=>{
+  const title=String(e.name||'').toLocaleLowerCase(),body=e.content.toLocaleLowerCase().slice(0,5000),
+   bonus=own(e)||title.includes('[maws_shared]')?80:0,
+   score=bonus+tokens.reduce((n,term)=>n+(title.includes(term)?12:0)+(body.includes(term)?1:0),0);
+  return {e,score};
+ }).sort((a,b)=>b.score-a.score);
+ let length=0;const chosen=[];
+ for(const item of ranked){
+  const block='### '+String(item.e.name||'Запись')+'\n'+item.e.content.trim();
+  if(length+block.length>45000&&chosen.length>=5)continue;
+  if(chosen.length>=24)break;
+  chosen.push(block);length+=block.length+2;
+ }
+ return {text:chosen.join('\n\n'),count:chosen.length,total:permitted.length};
 }
-async function readStoryMemory(c,book){
- if(!book)return {text:'',count:0};
+async function readStoryMemory(c,book,focus=''){
+ if(!book)return {text:'',count:0,total:0};
  const get=mawsWorldApi('getWorldbook');if(!get)throw Error('Tavern Helper не предоставляет чтение лорбука памяти.');
- return storyMemoryEntries(await get(book),book,read(c),c.getCurrentChatId?.());
+ return storyMemoryEntries(await get(book),book,read(c),c.getCurrentChatId?.(),focus);
 }
 function skipDraftPrompt(v,time,place,posts){
  return promptValue(v,'service.skip')+'\nПереход: '+JSON.stringify({time,place})+'\nФакты: '+JSON.stringify(storyContext(v))+'\nПоследние посты: '+JSON.stringify(posts);
@@ -1409,7 +1423,7 @@ function openMainPlanner(){
   const pending=()=>valid()&&request===token;
   generate.disabled=true;status.textContent='Готовлю предложение…';
   try{
-   const memory=await readStoryMemory(ctx(),book.value);
+   const memory=await readStoryMemory(ctx(),book.value,direction.value+' '+getView(ctx()).scene.summary);
    if(!pending())return;
    const now=ctx(),v=getView(now);
    const state=read(now),wish=direction.value.trim(),posts=sideRecentPosts(now);
