@@ -1346,3 +1346,77 @@ to{opacity:1;transform:none}
 #mw-skip-pop #mw-skip-arc-label[hidden],#mw-skip-pop #mw-skip-generate[hidden]{display:none!important}
 #mw-skip-pop #mw-skip-arc{margin-right:6px}
 #mw-skip-pop #mw-skip-next{font-size:11px;opacity:.85}
+
+
+/* MAWS Story Studio — native SillyTavern theme and compact, responsive controls.
+   SmartTheme tokens are resolved dynamically at runtime when the user changes themes. */
+#chat .mw-panel,
+.mw-popup .mw-popup-panel,
+.mw-workflow .mw-popup-panel{
+ color:var(--SmartThemeBodyColor,#e6e9eb)!important;
+ background:var(--SmartThemeBlurTintColor,#242c35)!important;
+ border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ font-family:inherit!important;
+ text-shadow:none!important;
+}
+#chat .mw-panel .mw-head,
+#chat .mw-panel .mw-tabs,
+#chat .mw-panel .mw-content,
+#chat .mw-panel .mw-director,
+#chat .mw-panel .mw-dev-body,
+#chat .mw-panel .mw-dev-window,
+#chat .mw-panel .mw-quest-window-content{
+ color:var(--SmartThemeBodyColor,inherit)!important;
+ border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ background:transparent!important;
+}
+#chat .mw-panel :is(.mw-tabs button,.mw-quest-window,.mw-settings-switch select,.mw-quest-control,.mw-quest-call),
+.mw-popup .mw-popup-panel :is(button,input,textarea,select){
+ font-family:inherit!important;
+ color:var(--SmartThemeBodyColor,#e9e9e9)!important;
+ border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#202124) 87%,var(--SmartThemeBodyColor,#ddd) 13%)!important;
+ border-radius:9px!important;
+}
+#chat .mw-panel :is(.mw-tabs button.on,.mw-quest-window-on,.mw-settings-switch select:focus-visible),
+.mw-popup .mw-popup-panel button:is(:hover,:focus-visible){
+ background:color-mix(in srgb,var(--SmartThemeQuoteColor,#e3bd89) 22%,var(--SmartThemeBlurTintColor,#202124))!important;
+ border-color:var(--SmartThemeQuoteColor,#e3bd89)!important;
+}
+#chat .mw-panel :is(.mw-qcard,.mw-maincard,.mw-npc-card,.mw-arc-page,.mw-dev-inner),
+.mw-popup .mw-story-reader-preview{
+ border-color:var(--SmartThemeBorderColor,rgba(170,170,170,.4))!important;
+ background:color-mix(in srgb,var(--SmartThemeBlurTintColor,#202124) 94%,var(--SmartThemeBodyColor,#ddd) 6%)!important;
+ color:var(--SmartThemeBodyColor,inherit)!important;
+}
+#chat .mw-panel .mw-settings-switch{
+ display:flex;align-items:center;gap:12px;padding:12px;min-width:0;
+ color:var(--SmartThemeBodyColor,inherit);
+}
+#chat .mw-panel .mw-settings-switch select{flex:1;min-width:0;max-width:100%;padding:8px;cursor:pointer}
+#chat .mw-panel .mw-next-episode{
+ display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;
+ margin:7px 0 12px;padding:12px;
+ border:1px solid var(--SmartThemeBorderColor,rgba(170,170,170,.4));border-radius:11px;
+ background:color-mix(in srgb,var(--SmartThemeQuoteColor,#d8bc87) 8%,transparent);
+}
+#chat .mw-panel .mw-next-episode button{
+ padding:8px 13px;border:1px solid var(--SmartThemeQuoteColor,#d8bc87);
+ background:transparent;color:inherit;border-radius:8px;cursor:pointer;
+}
+.mw-popup .mw-story-reader-preview{
+ white-space:pre-wrap;overflow-wrap:anywhere;max-height:180px;overflow:auto;
+ margin:4px 0 10px;padding:12px;border:1px solid;border-radius:8px;
+}
+@media (max-width:600px){
+ #chat .mw-panel .mw-tabs{gap:4px!important;padding:5px!important}
+ #chat .mw-panel .mw-tabs button{min-width:0!important;min-height:42px!important;display:flex;align-items:center;justify-content:center}
+ #chat .mw-panel .mw-tabs .mw-tab-main{justify-content:center}
+ #chat .mw-panel .mw-tabs .mw-tab-label{display:none!important}
+ #chat .mw-panel .mw-tabs .mw-svg-icon{width:20px!important;height:20px!important}
+ #chat .mw-panel .mw-next-episode{gap:7px;flex-direction:column;align-items:stretch}
+ #chat .mw-panel .mw-next-episode button{width:100%}
+ #chat .mw-panel .mw-settings-switch{flex-direction:column;align-items:stretch;padding:9px}
+ #chat .mw-panel .mw-settings-switch select{width:100%}
+ #chat .mw-panel .mw-dev-window .mw-dev-inner{padding:9px!important}
+}
