@@ -3581,24 +3581,27 @@ function paintSceneBreak(div,html){
 }
 function openSceneBreakEditor(){
  const c=ctx(),scope=currentScope(c);
- const current=read(c).sceneBreakHtml||DEFAULT_SCENE_BREAK_HTML;
+ const state=read(c),current=state.sceneBreakHtml||DEFAULT_SCENE_BREAK_HTML,pattern=state.sceneBreakPattern||'\\[SCENE_BREAK\\|([^\\]\\|\\r\\n]+)\\|([^\\]\\r\\n]+)\\]';
  const root=openWorkflow('Оформление таймскипа',`
-  <p>Вставь HTML. Поставь <code>{{time}}</code> там, где будет время, и <code>{{place}}</code> там, где будет место. Эти поля должны быть видимым текстом. Оформление можно задать в атрибутах <code>style</code>.</p>
+  <p>RegExp находит метку в исходном сообщении, HTML оформляет её в чате. Группы 1/2 или именованные time/place — время и место. HTML санитизируется.</p><label>RegExp для метки<input data-scene-pattern spellcheck="false" value="${esc(pattern)}"></label>
   <label>HTML шаблона<textarea data-scene-html rows="10" spellcheck="false">${esc(current)}</textarea></label>
   <p>Предпросмотр</p><div data-scene-preview class="mw-scene-divider"></div><p data-scene-status role="status"></p>
   <div class="mw-formactions"><button type="button" data-scene-save>Сохранить</button><button type="button" data-scene-reset>Вернуть стандартный вид</button><button type="button" data-close>Отмена</button></div>`);
- const field=root.querySelector('[data-scene-html]'),preview=root.querySelector('[data-scene-preview]'),status=root.querySelector('[data-scene-status]'),save=root.querySelector('[data-scene-save]');
+ const field=root.querySelector('[data-scene-html]'),regexField=root.querySelector('[data-scene-pattern]'),preview=root.querySelector('[data-scene-preview]'),status=root.querySelector('[data-scene-status]'),save=root.querySelector('[data-scene-save]');
  const show=()=>{
-  const rendered=sceneBreakContent(field.value,{time:'На рассвете',place:'Старая гавань'});
+  let match;try{match=mawsSafeUserRegex(regexField.value).exec('[SCENE_BREAK|На рассвете|Старая гавань]');}catch(e){status.textContent='Ошибка RegExp: '+String(e.message||e);save.disabled=true;return;}
+  const values={time:match?.groups?.time||match?.[1]||'На рассвете',place:match?.groups?.place||match?.[2]||'Старая гавань'};
+  const rendered=sceneBreakContent(field.value,values);
   preview.replaceChildren(rendered.fragment);
   status.textContent=rendered.valid?'':'Добавь в видимый текст шаблона {{time}} и {{place}}.';
   save.disabled=!rendered.valid;
  };
- field.addEventListener('input',show);
- root.querySelector('[data-scene-reset]').onclick=()=>{field.value=DEFAULT_SCENE_BREAK_HTML;show();};
+ field.addEventListener('input',show);regexField.addEventListener('input',show);
+ root.querySelector('[data-scene-reset]').onclick=()=>{field.value=DEFAULT_SCENE_BREAK_HTML;regexField.value='\\[SCENE_BREAK\\|([^\\]\\|\\r\\n]+)\\|([^\\]\\r\\n]+)\\]';show();};
  save.onclick=()=>{
   if(save.disabled||!root.isConnected||currentScope(ctx())!==scope)return;
-  update(ctx(),s=>{if(field.value===DEFAULT_SCENE_BREAK_HTML)delete s.sceneBreakHtml;else s.sceneBreakHtml=field.value;});
+  update(ctx(),s=>{if(field.value===DEFAULT_SCENE_BREAK_HTML)delete s.sceneBreakHtml;else s.sceneBreakHtml=field.value;
+   if(regexField.value==='\\[SCENE_BREAK\\|([^\\]\\|\\r\\n]+)\\|([^\\]\\r\\n]+)\\]')delete s.sceneBreakPattern;else s.sceneBreakPattern=regexField.value;});
   closeWorkflow();redraw();
  };
  show();
@@ -3610,15 +3613,16 @@ function renderTextDecorations(el,dialogue=true,speakerStyles=[],sceneHtml=DEFAU
  while((node=walker.nextNode()))if(!node.parentElement?.closest('pre,code,textarea,script,style,.mw-panel,.mw-offer,.mw-scene-divider'))parts.push(node);
  for(const n of parts){
   const str=n.nodeValue;
-  if(!str.includes('[SCENE_BREAK|')&&!str.includes('MAWS_INTERVAL]'))continue;
-  const f=doc.createDocumentFragment(),rx=new RegExp(SCENE_RX.source+'|'+/\[\/?MAWS_INTERVAL\]/.source,'g');
+  const testScene=mawsScenePattern(read(ctx()));
+  if(!testScene.test(str)&&!str.includes('MAWS_INTERVAL]'))continue;
+  const f=doc.createDocumentFragment(),rx=new RegExp(mawsScenePattern(read(ctx())).source+'|'+/\[\/?MAWS_INTERVAL\]/.source,'g');
   let last=0,m,changed=false;
   while((m=rx.exec(str))){
    changed=true;f.appendChild(doc.createTextNode(str.slice(last,m.index)));
    if(m[0]==='[MAWS_INTERVAL]'){const heading=doc.createElement('strong');heading.textContent='Что случилось за это время';f.appendChild(heading);}
-   if(m[1]){
+   if(m[1]||m.groups?.time){
     const div=doc.createElement('div');div.className='mw-scene-divider';
-    div.dataset.mwSceneBreak=m[0];div.dataset.time=m[1];div.dataset.place=m[2];
+    div.dataset.mwSceneBreak=m[0];div.dataset.time=m.groups?.time||m[1];div.dataset.place=m.groups?.place||m[2];
     paintSceneBreak(div,sceneHtml);f.appendChild(div);
    }
    last=rx.lastIndex;
@@ -3731,7 +3735,7 @@ function composerInsert(text){const target=doc.querySelector('#send_textarea,tex
 let renderedScope='';
 function mawsDecorateOnce(el,message,dialogue,styles,sceneHtml){
  const body=el.querySelector('.mes_text');if(!body)return;
- const signature=contentFp(message)+'|'+hash(JSON.stringify(styles||[]))+'|'+hash(sceneHtml||'');
+ const signature=contentFp(message)+'|'+hash(JSON.stringify(styles||[]))+'|'+hash(sceneHtml||'')+'|'+hash(read(ctx()).sceneBreakPattern||'');
  if(body.__mwDecorated===signature)return;
  if(dialogue)mawsHideRenderedText(body);
  renderTextDecorations(el,dialogue,styles,sceneHtml);
