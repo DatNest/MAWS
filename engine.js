@@ -1616,7 +1616,7 @@ function cachedProject(c,s,id){
  }
  return viewCache.views.get(id);
 }
-let ui={search:'',mainEdit:null,npcEdit:null,stepEdit:null,openSteps:new Set(),romanceOpen:new Set(),openDirector:false,skipOpen:false,editStory:null,archiveQuery:'',scanReport:null,scanScope:null,devOpen:new Set(),arcPages:new Map(),archiveExpanded:new Set(),archiveLimit:30,openQuestCards:new Set(),devTab:'prompts',collapsedPanels:new Set(),newNpc:false,memoryScrollReset:false};
+let ui={search:'',mainEdit:null,npcEdit:null,stepEdit:null,openSteps:new Set(),romanceOpen:new Set(),openDirector:false,skipOpen:false,editStory:null,archiveQuery:'',scanReport:null,scanScope:null,devOpen:new Set(),arcPages:new Map(),archiveExpanded:new Set(),archiveLimit:30,openQuestCards:new Set(),devTab:'stories',collapsedPanels:new Set(),newNpc:false,memoryScrollReset:false};
 const subs=[],ctx=()=>host.SillyTavern.getContext();
 const isMaws=c=>!!c&&Array.isArray(c.chat);
 const mawsEnabled=c=>isMaws(c)&&c.chatMetadata?.[KEY]?.enabled===true;
@@ -1749,7 +1749,7 @@ function timelineView(c,s,id){
  v.persons=Object.fromEntries([...v.people,...v.npcs].map(p=>[p.id,p]));
  v.messageSig=fp(c.chat?.[id]);return v;
 }
-function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto]));}
+function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto,s.relationsEnabled,s.sceneBreakPattern]));}
 function latestPriorRecord(c,s,id){return Object.entries(s.timeline||{}).filter(([k,r])=>+k<id&&timelineRecord(c,s,+k)).sort((a,b)=>+b[0]-+a[0])[0]||null;}
 function sceneEvidence(chat,start,id){
  let time=false,place=false,summary=false;
@@ -3767,7 +3767,12 @@ function applyTheme(raw){
  if(key===mwLastThemeKey&&style)return;
  mwLastThemeKey=key;
  if(!style){style=doc.createElement('style');style.id=THEME_STYLE_ID;doc.head.appendChild(style);}
- if(!raw||!Object.keys(raw).length){style.textContent='';return;}
+ if(!raw||!Object.keys(raw).length){
+  const themeColors=['var(--SmartThemeBlurTintColor,#242c35)','var(--SmartThemeBorderColor,#586b78)','var(--SmartThemeBodyColor,#e2e8eb)','color-mix(in srgb,var(--SmartThemeBodyColor,#e2e8eb) 72%,var(--SmartThemeBlurTintColor,#242c35))','var(--SmartThemeQuoteColor,#d8bc87)','var(--SmartThemeBlurTintColor,#354650)','var(--SmartThemeBodyColor,#f0f5f8)','var(--SmartThemeBlurTintColor,#536574)','var(--SmartThemeBlurTintColor,#293743)'];
+  const vars=MW_COLOR_TOKENS.map(([group,r,g,b,a],i)=>{const theme=themeColors[group]||themeColors[0];return '--maws-color-'+i+':'+(a===1?theme:'color-mix(in srgb,'+theme+' '+Math.round(a*100)+'%,transparent)');});
+  style.textContent=':root{'+vars.join(';')+'}#chat .mw-panel,#chat .mw-offer-slot{font-family:inherit!important}';
+  return;
+ }
  const t=themeValues(raw),bases=MW_PALETTE_BASE.map(mwPaletteRGB),selected=MW_PALETTE_KEYS.map(k=>mwPaletteRGB(t[k]));
  const changed=selected.map((v,i)=>v.map((x,c)=>x-bases[i][c]));
  const mix=(x,delta)=>Math.max(0,Math.min(255,Math.round(x+delta)));
