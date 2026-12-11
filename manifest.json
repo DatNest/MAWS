@@ -1,5 +1,5 @@
 {
-  "display_name": "MAWS Universal · Native",
+  "display_name": "MAWS Story Studio · тест",
   "loading_order": 150,
   "requires": [],
   "optional": [],
@@ -11,7 +11,7 @@
     "disable": "onDisable"
   },
   "author": "MAWS / Ness",
-  "version": "2.5.0",
+  "version": "2.5.1",
   "auto_update": false,
   "minimum_client_version": "1.12.6"
 }
