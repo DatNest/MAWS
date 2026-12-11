@@ -2755,10 +2755,10 @@ async function mawsSetArcBook(name){
  mawsArcBookCache='';
  if(book)await mawsArcBookSync(c,true);
 }
-async function mawsPublishStoryLoreDrafts(c=ctx()){
+async function mawsPublishStoryLoreDrafts(c=ctx(),selectedIndices=null){
  const scope=currentScope(c),state=read(c),book=String(state.arcWorldbookName||'').trim();
  if(!book)throw Error('Выбери арочный лорбук в настройках историй.');
- const drafts=state.storyLoreDrafts||[];if(!drafts.length)return 0;
+ const drafts=(state.storyLoreDrafts||[]).filter((_,i)=>selectedIndices===null||selectedIndices.includes(i));if(!drafts.length)return 0;
  const get=mawsWorldApi('getWorldbook'),create=mawsWorldApi('createWorldbookEntries');
  if(!get||!create)throw Error('Tavern Helper не поддерживает чтение или создание записей.');
  const existing=await get(book);
@@ -2777,9 +2777,36 @@ async function mawsPublishStoryLoreDrafts(c=ctx()){
  }
  if(newEntries.length)await create(book,newEntries);
  if(scope!==currentScope(ctx()))return newEntries.length;
- update(c,x=>x.storyLoreDrafts=[]);
+ update(c,x=>x.storyLoreDrafts=(x.storyLoreDrafts||[]).filter((_,i)=>selectedIndices!==null&&!selectedIndices.includes(i)));
  mawsArcBookCache='';if(read(c).arcWorldbookEnabled)await mawsArcBookSync(c,true);
  return newEntries.length;
+}
+function openStoryLoreDraftReview(){
+ const c=ctx(),scope=currentScope(c),drafts=read(c).storyLoreDrafts||[];
+ if(!drafts.length){host.alert('Новых черновиков нет.');return;}
+ const body=drafts.map((d,i)=>'<details data-lore-item="'+i+'" class="mw-lore-draft-item" '+(i===0?'open':'')+'><summary><label><input type="checkbox" data-lore-check checked> Добавить</label> · '+esc(d.name)+' <small>('+esc(d.arc)+' / '+esc(d.goal)+')</small></summary>'+
+  '<label>Название<input data-lore-name maxlength="100" value="'+esc(d.name)+'"></label>'+
+  '<label>Текст записи<textarea data-lore-content maxlength="2400" rows="5">'+esc(d.content)+'</textarea></label></details>').join('');
+ const root=openWorkflow('Проверка новых записей лорбука','<p>Записи сохранятся скрытыми и откроются после подтверждения выбранной сюжетной цели. Отметь записи, которые хочешь добавить; текст можно исправить.</p>'+body+
+  '<p data-status role="status"></p><div class="mw-formactions"><button type="button" data-publish>Сохранить выбранные</button><button type="button" data-close>Отложить</button></div>');
+ const submit=root.querySelector('[data-publish]'),status=root.querySelector('[data-status]');
+ submit.onclick=async()=>{
+  if(scope!==currentScope(ctx())){status.textContent='Чат изменился, открой редактор заново.';return;}
+  const rows=[...root.querySelectorAll('[data-lore-item]')],indices=[],edited=[];
+  for(const [i,row] of rows.entries()){
+   const name=row.querySelector('[data-lore-name]').value.trim(),content=row.querySelector('[data-lore-content]').value.trim();
+   if(!name||!content){status.textContent='У каждой записи должны быть название и текст.';return;}
+   edited.push({...drafts[i],name:name.slice(0,100),content:content.slice(0,2400)});
+   if(row.querySelector('[data-lore-check]').checked)indices.push(i);
+  }
+  if(!indices.length){status.textContent='Выбери хотя бы одну запись.';return;}
+  submit.disabled=true;
+  try{
+   update(ctx(),x=>x.storyLoreDrafts=edited);
+   const count=await mawsPublishStoryLoreDrafts(ctx(),indices);
+   closeWorkflow();redraw();host.alert('Добавлено скрытых записей: '+count);
+  }catch(e){status.textContent='Не удалось добавить записи: '+String(e.message||e);submit.disabled=false;}
+ };
 }
 function mawsArcSkipMode(){
  const popup=doc.getElementById('mw-skip-pop');if(!popup)return;
@@ -4066,7 +4093,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='nextEpisode'){skipWidget();mawsPrepareArcSkip(true);const pop=doc.getElementById('mw-skip-pop');if(pop){delete pop.dataset.mawsAutoOffer;pop.hidden=false;}return;}
  if(a==='sceneBreakEditor'){openSceneBreakEditor();return;}
  if(a==='storyReaderSettings'){openStoryReaderSettings();return;}
- if(a==='publishStoryLore'){void mawsPublishStoryLoreDrafts(ctx()).then(n=>{host.alert('Опубликовано скрытых записей: '+n);redraw();}).catch(e=>host.alert(String(e.message||e)));return;}
+ if(a==='publishStoryLore'){openStoryLoreDraftReview();return;}
  if(a==='themeExport'){saveJson('MAWS_PALETTE.json',{format:'maws-ui-theme',format_version:1,theme:themeValues(s.theme)});return;}
  if(a==='themeImport'){readJsonFile('theme',50000).then(data=>{if(!data)return;try{if(data.format!=='maws-ui-theme'||data.format_version!==1||!data.theme)throw Error('Неверный файл оформления');const next=themeValues(data.theme);update(ctx(),x=>x.theme=next);applyTheme(next);redraw();}catch(err){host.alert('Ошибка импорта палитры: '+err.message);}});return;}
  if(a==='themeReset'){if(host.confirm('Сбросить только цвета и шрифт панели MAWS?')){update(c,x=>x.theme={});applyTheme({});redraw();}return;}
