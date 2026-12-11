@@ -1331,13 +1331,14 @@ const PLAN_ARC_EXAMPLE = {
  endings:[{title:'Возможный итог',complete_when:'Сыгранная развязка',subject:'any'}]
 };
 
-function mainPlanPrompt(v,direction,memory,posts){
+function mainPlanPrompt(v,direction,memory,posts,loreWanted=false){
  const format={title:'Название',short:'Завязка без спойлеров',genre:'Повседневность',buddy:'Имена участников из текущей ролевой',thread:'Открытая линия',rationale:'Что уже сыграно и почему сейчас',arcs:[PLAN_ARC_EXAMPLE]};
  return [
   promptValue(v,'planning.premise'), promptValue(v,'planning.main'),
   'Ответ строго JSON по структуре: '+JSON.stringify(format)+'. Нужны игровые цели и отдельно возможные развязки. Названия и пояснения пиши по смыслу. subject: persona, any или world. Жанры: '+QUEST_GENRES.join(', ')+'.',
   'Используй переданные материалы как данные игры.',
   'Пожелание игрока — ОБЯЗАТЕЛЬНЫЙ сюжетный центр, если задано. Создай именно эту историю, не заменяя её случайной линией. Объясни прямую связь в поле rationale. Пожелание: '+JSON.stringify(direction),
+  'Если запрошены лор-записи, добавь lore_entries: до 6 объектов {name,content,arc_index,goal_index}; индексы начинаются с 1 и указывают, после какой цели открыть запись. Это секретные черновики для текущего прохождения; опирайся на предложенные события. '+(loreWanted?'Предложи подходящие записи.':'Лор-записи не требуются.'),
   'Память игры: '+JSON.stringify(storyContext(v)),
   'Лорбук: '+JSON.stringify(memory),
   'Последние посты: '+JSON.stringify(posts)
@@ -1400,7 +1401,7 @@ function normalizeGeneratedPlan(data,title=''){
 function openMainPlanner(){
  const c=ctx(),scope=currentScope(c),anchor=lastAssistant(c.chat||[]),stamp=storyStamp(c);
  const readyId=nextMainQuest(getView(c)),ready=readyId?getView(c).defs[readyId]:null;
- const root=openWorkflow('Сюжетная арка',`${ready?`<section><strong>${esc(ready.title)}</strong><p>${esc(ready.short||'')}</p><button data-ready>Начать готовую историю</button></section>`:''}<p>Предложение опирается на сыгранное. Можно попросить о прогулке, спокойном дне или продолжении интересующей темы.</p><label>Пожелание <textarea data-direction rows="3" placeholder="Например: знакомый персонаж показывает {{user}} город, а выбор маршрута остаётся игроку"></textarea></label><button type="button" data-reader-settings>⚙ Настроить чтение постов и меток</button><label>Дополнительный лорбук памяти <select data-book><option value="">Только память чата</option></select></label><div class="mw-formactions"><button data-generate>Предложить арку</button><button data-apply disabled>Начать эту арку</button></div><p data-status role="status"></p><div data-preview></div>`);
+ const root=openWorkflow('Сюжетная арка',`${ready?`<section><strong>${esc(ready.title)}</strong><p>${esc(ready.short||'')}</p><button data-ready>Начать готовую историю</button></section>`:''}<p>Предложение опирается на сыгранное. Можно попросить о прогулке, спокойном дне или продолжении интересующей темы.</p><label>Пожелание <textarea data-direction rows="3" placeholder="Например: знакомый персонаж показывает {{user}} город, а выбор маршрута остаётся игроку"></textarea></label><button type="button" data-reader-settings>⚙ Настроить чтение постов и меток</button><label><input type="checkbox" data-lore-drafts> Подготовить скрытые лор-записи для новой истории</label><label>Дополнительный лорбук памяти <select data-book><option value="">Только память чата</option></select></label><div class="mw-formactions"><button data-generate>Предложить арку</button><button data-apply disabled>Начать эту арку</button></div><p data-status role="status"></p><div data-preview></div>`);
  const find=selector=>root.querySelector(selector);
  const direction=find('[data-direction]'),book=find('[data-book]'),generate=find('[data-generate]'),apply=find('[data-apply]'),status=find('[data-status]'),preview=find('[data-preview]');
  let proposal=null,request=0;
@@ -1426,8 +1427,8 @@ function openMainPlanner(){
    const memory=await readStoryMemory(ctx(),book.value,direction.value+' '+getView(ctx()).scene.summary);
    if(!pending())return;
    const now=ctx(),v=getView(now);
-   const state=read(now),wish=direction.value.trim(),posts=sideRecentPosts(now);
-   const ask=(text,budget)=>mawsServiceRequest(now,state,mainPlanPrompt(v,wish,text,posts),budget,'main-plan');
+   const state=read(now),wish=direction.value.trim(),posts=sideRecentPosts(now),loreWanted=!!find('[data-lore-drafts]')?.checked;
+   const ask=(text,budget)=>mawsServiceRequest(now,state,mainPlanPrompt(v,wish,text,posts,loreWanted),budget,'main-plan');
    let shortened=false;
    try{raw=await ask(memory.text,4000);}
    catch(err){
@@ -1460,6 +1461,11 @@ function openMainPlanner(){
    proposal={id,type:'main',title,short,genre:genreOf({genre:planningText(data.genre)}),
     buddy:planningText(data.buddy,v.people.filter(p=>p.met&&!p.hidden).map(p=>p.name).join(', ')),thread:planningText(data.thread,title),rationale:planningText(data.rationale),
     arcs,steps:[],stages:[],map:[],requires:[]};
+   proposal.loreEntries=loreWanted&&Array.isArray(data.lore_entries)?data.lore_entries.slice(0,6).flatMap(entry=>{
+    const index=Math.max(1,Math.min(arcs.length,Math.floor(Number(entry?.arc_index)||1))),arc=arcs[index-1],goalIndex=Math.max(1,Math.floor(Number(entry?.goal_index)||1)),goal=arc?.goals?.filter(g=>!g.required)[goalIndex-1];
+    const name=String(entry?.name||'').trim().slice(0,100),content=String(entry?.content||'').trim().slice(0,2400);
+    return goal&&name&&content?[{quest:id,arc:arc.id,goal:goal.id,name,content}]:[];
+   }):[];
    preview.innerHTML='<h3>'+esc(title)+'</h3>'+(short?'<p>'+esc(short)+'</p>':'')+
     (proposal.rationale?'<p>'+esc(proposal.rationale)+'</p>':'')+arcs.map(arc=>{
      const goals=arc.goals.filter(g=>!g.required).map(g=>'<li>'+esc(g.title)+' — '+esc(g.playerHint)+'</li>').join('');
@@ -1467,6 +1473,7 @@ function openMainPlanner(){
      return (arcs.length>1?'<h4>'+esc(arc.title)+'</h4>':'')+'<h4>Что может измениться</h4><ul>'+goals+
       '</ul><details><summary>Как история может завершиться</summary><ul>'+endings+'</ul></details>';
     }).join('');
+   if(proposal.loreEntries.length)preview.innerHTML+='<p>Черновики лорбука: '+proposal.loreEntries.map(x=>esc(x.name)).join(', ')+'. После начала истории они появятся в настройках для проверки.</p>';
    status.textContent=shortened?'Арка создана при повторе с недавними записями выбранного лорбука. Проверь предложение.':'Проверь предложение и выбери, начинать ли эту историю.';apply.disabled=false;
   }catch(err){if(pending()){
    status.textContent='Не удалось предложить арку. '+String(err.message||err);apply.disabled=!proposal;
@@ -1481,11 +1488,12 @@ function openMainPlanner(){
   if(getView(now).defs[proposal.id]){status.textContent='Эта история уже добавлена.';return;}
   if(!confirmQuestSwitch(now,proposal.id))return;
   update(now,s=>{
-   s.detachedDefs[proposal.id]=copyPlain(proposal);s.serial++;
+   s.detachedDefs[proposal.id]=copyPlain(proposal);if(proposal.loreEntries?.length)s.storyLoreDrafts=[...(s.storyLoreDrafts||[]),...proposal.loreEntries].slice(-80);s.serial++;
    s.ledger.push({kind:'directStart',quest:proposal.id,anchor:anchorOf(now.chat,anchor),serial:s.serial});
    s.tab='quests';s.questSection='active';
   });
   closeWorkflow();redraw();
+  if(read(now).storyLoreAutoPublish&&proposal.loreEntries?.length)void mawsPublishStoryLoreDrafts(now).catch(e=>host.alert('Черновики сохранены, но автопубликация не удалась: '+String(e.message||e)));
  };
 }
 
