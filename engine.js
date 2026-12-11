@@ -2652,6 +2652,8 @@ const mawsArcPopupSeen=new Set();
 function mawsArcMarker(e){
  const name=String(e?.name||'');
  if(name.includes('[MAWS_SHARED]'))return {shared:true};
+ const gate=/\[MAWS_GATE:([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):([a-z][a-z0-9_]*)\]/.exec(name);
+ if(gate)return {quest:gate[1],arc:gate[2],goal:gate[3]};
  const m=/\[MAWS_ARC:([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*)\]/.exec(name);
  return m?{id:m[1]+':'+m[2]}:null;
 }
@@ -2674,11 +2676,21 @@ function mawsNextStoryArc(c,v=getView(c)){
  }
  return null;
 }
+function mawsArcEnabled(mark,selection,view,enabled){
+ if(!enabled)return false;
+ if(mark.shared)return true;
+ if(mark.goal){
+  const q=view.quests?.[mark.quest];
+  return (q?.arcs||[]).some(a=>a.id===mark.arc&&a.goals.some(g=>g.id===mark.goal&&g.status==='done'));
+ }
+ return mark.id===selection;
+}
 function mawsArcBookSync(c=ctx(),force=false){
  const state=read(c),book=String(state.arcWorldbookName||'').trim();
  if(!book)return Promise.resolve();
- const scope=currentScope(c),selection=state.arcWorldbookEnabled?mawsCurrentArc(c):'';
- const fingerprint=[scope,book,state.arcWorldbookEnabled,selection].join('|');
+ const scope=currentScope(c),view=getView(c),selection=state.arcWorldbookEnabled?mawsCurrentArc(c,view):'';
+ const revealed=Object.entries(view.quests||{}).flatMap(([id,q])=>(q.arcs||[]).flatMap(a=>(a.goals||[]).filter(g=>g.status==='done').map(g=>id+':'+a.id+':'+g.id)));
+ const fingerprint=[scope,book,state.arcWorldbookEnabled,selection,hash(revealed.join('|'))].join('|');
  if(!force&&(fingerprint===mawsArcBookCache||fingerprint===mawsArcBookPending))return mawsArcBookJob;
  mawsArcBookPending=fingerprint;
  mawsArcBookJob=mawsArcBookJob.catch(()=>{}).then(async()=>{
@@ -2692,13 +2704,13 @@ function mawsArcBookSync(c=ctx(),force=false){
   for(const entry of entries){
    const mark=mawsArcMarker(entry);if(!mark)continue;
    managed++;
-   const should=!!(state.arcWorldbookEnabled&&(mark.shared||mark.id===selection));
+   const should=mawsArcEnabled(mark,selection,view,state.arcWorldbookEnabled);
    if((entry.enabled!==false)!==should)different++;
   }
-  if(!managed)throw Error('В выбранном лорбуке нет меток MAWS_ARC / MAWS_SHARED.');
+  if(!managed)throw Error('В выбранном лорбуке нет меток MAWS_ARC / MAWS_SHARED / MAWS_GATE.');
   if(different)await modify(book,list=>list.map(entry=>{
    const mark=mawsArcMarker(entry);if(!mark)return entry;
-   const should=!!(state.arcWorldbookEnabled&&(mark.shared||mark.id===selection));
+   const should=mawsArcEnabled(mark,selection,view,state.arcWorldbookEnabled);
    return (entry.enabled!==false)===should?entry:{...entry,enabled:should};
   }));
   if(stopped||scope!==currentScope(ctx()))return;
