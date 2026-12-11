@@ -3438,6 +3438,27 @@ async function mawsSyncSpeechMarkers(bookEntry,styles){
  return mawsUpdateSpeakerBookEntry(bookEntry,content=>{let next=mawsEnsureSpeechMarkerSection(content);for(const item of styles||[])next=mawsAddSpeechMarkerLine(next,item.id,item.name,true);return next;},false);
 }
 
+
+function mawsPaletteFromLorebook(content){
+ const text=String(content||''),people=new Map(),paint=new Map();
+ for(const line of text.split(/\r?\n/)){
+  const name=/^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.+?)\s*$/.exec(line);
+  if(name&&!name[2].startsWith('#'))people.set(name[1],name[2].trim());
+  const color=/^\s*\[([A-Z][A-Z0-9_]*)\]\s*(?:→|->|:)\s*(#[0-9a-f]{6})\s*$/i.exec(line);
+  if(color)paint.set(color[1].toUpperCase(),color[2].toUpperCase());
+ }
+ return [...paint].filter(([id])=>people.has(id)).map(([id,color])=>({id,name:people.get(id),color}));
+}
+async function mawsImportSpeakerColorsFromLorebook(c=ctx(),target=null){
+ const scope=currentScope(c),entry=target||await mawsResolveSpeakerBook(read(c));
+ if(!entry)throw Error('Не найдена запись с маркерами. Сначала выбери её в настройках.');
+ const colors=mawsPaletteFromLorebook(entry.entry?.content||'');
+ if(!colors.length)throw Error('В записи не найдена цветовая палитра формата [MARKER] → #RRGGBB.');
+ if(scope!==currentScope(ctx()))throw Error('Чат изменился, действие отменено.');
+ const ids=new Set(colors.map(x=>x.id));
+ update(c,state=>{state.speakerStyles=normalizeSpeakerStyles([...(state.speakerStyles||[]).filter(x=>!ids.has(x.id)),...colors]);});
+ return colors.length;
+}
 function mawsSpeakerLorebookLine(item){return item.id+' = '+item.name;}
 async function mawsSpeakerTargetDialog(c){
  const list=mawsWorldApi('getWorldbookNames'),get=mawsWorldApi('getWorldbook');if(!list||!get)throw Error('Tavern Helper не предоставляет список и чтение лорбуков.');
@@ -3446,7 +3467,7 @@ async function mawsSpeakerTargetDialog(c){
  const bookSelect=root.querySelector('[data-speaker-book]'),entrySelect=root.querySelector('[data-speaker-entry]'),save=root.querySelector('[data-speaker-target-save]'),status=root.querySelector('[data-speaker-target-status]');let entries=[];
  const loadEntries=async book=>{entries=[];entrySelect.disabled=true;save.disabled=true;entrySelect.innerHTML='<option value="">Загружаю записи…</option>';status.textContent='';if(!book){entrySelect.innerHTML='<option value="">Сначала выбери лорбук</option>';return;}try{const loaded=await get(book);if(!root.isConnected||bookSelect.value!==book)return;if(!Array.isArray(loaded))throw Error('получен неверный список записей');entries=loaded;entrySelect.innerHTML='<option value="">— Выбери запись —</option>'+entries.map((e,i)=>`<option value="${i}">${esc(String(e?.name||e?.comment||'Запись '+(i+1)))}</option>`).join('');entrySelect.disabled=false;if(current?.book===book){const index=entries.findIndex(e=>(current.uid!=null&&e?.uid===current.uid)||(current.uid==null&&String(e?.name||'')===current.name));if(index>=0)entrySelect.value=String(index);}save.disabled=!entrySelect.value;status.textContent=entries.length?'Будет изменяться только выбранная запись.':'В этом лорбуке нет записей.';}catch(err){if(root.isConnected)status.textContent='Не удалось загрузить записи: '+String(err?.message||err);}};
  bookSelect.addEventListener('change',()=>void loadEntries(bookSelect.value));entrySelect.addEventListener('change',()=>{save.disabled=!entrySelect.value;});
- save.addEventListener('click',async()=>{const index=Number(entrySelect.value),entry=entries[index],book=bookSelect.value;if(!book||!entry){status.textContent='Выбери лорбук и запись.';return;}if(!host.confirm('Привязать маркеры к записи «'+String(entry.name||entry.comment||'Без названия')+'»? Текущая таблица маркеров будет добавлена в неё.'))return;save.disabled=true;status.textContent='Сохраняю привязку и таблицу маркеров…';try{const target={book,entry,selected:true};await mawsSyncSpeechMarkers(target,read(c).speakerStyles||[]);const ref={book,name:String(entry.name||''),uid:entry.uid??null,contentHash:hash(String(entry.content||''))};update(c,s=>{s.speakerBookRef=ref;});ui.speakerNote='Маркеры привязаны к «'+book+'» → «'+String(entry.name||entry.comment||'Без названия')+'».';closeWorkflow();redraw();}catch(err){status.textContent='Не удалось сохранить: '+String(err?.message||err);save.disabled=false;}});
+ save.addEventListener('click',async()=>{const index=Number(entrySelect.value),entry=entries[index],book=bookSelect.value;if(!book||!entry){status.textContent='Выбери лорбук и запись.';return;}if(!host.confirm('Привязать маркеры к записи «'+String(entry.name||entry.comment||'Без названия')+'»? Текущая таблица маркеров будет добавлена в неё.'))return;save.disabled=true;status.textContent='Сохраняю привязку и таблицу маркеров…';try{const target={book,entry,selected:true};await mawsSyncSpeechMarkers(target,read(c).speakerStyles||[]);try{const updated=await mawsImportSpeakerColorsFromLorebook(c,target);ui.speakerNote='Подключено цветов из лорбука: '+updated;}catch{}const ref={book,name:String(entry.name||''),uid:entry.uid??null,contentHash:hash(String(entry.content||''))};update(c,s=>{s.speakerBookRef=ref;});ui.speakerNote='Маркеры привязаны к «'+book+'» → «'+String(entry.name||entry.comment||'Без названия')+'».';closeWorkflow();redraw();}catch(err){status.textContent='Не удалось сохранить: '+String(err?.message||err);save.disabled=false;}});
  if(bookSelect.value)void loadEntries(bookSelect.value);
 }
 function mawsSpeakerEditor(s){
@@ -3460,7 +3481,7 @@ function mawsSpeakerEditor(s){
  const extras=styles.filter(x=>!DIALOGUE_SPEAKERS.has(x.id));
  return `<section class="mw-speaker-settings" aria-label="Настройки цветов устной речи">
   <div class="mw-speaker-heading"><strong>Цветная речь</strong><small>Только оформление реплик по маркерам. Карточки персонажей, сюжет и правила их поведения не изменяются.</small></div>
-   <div class="mw-speaker-target"><span><b>Лорбук и запись маркеров</b><small>${esc(targetLabel)}</small></span><button type="button" data-action="speakerBookChoose">${target?'Изменить':'Выбрать'}</button>${target?'<button type="button" data-action="speakerBookClear">Отвязать</button>':''}</div>
+   <div class="mw-speaker-target"><span><b>Лорбук и запись маркеров</b><small>${esc(targetLabel)}</small></span><button type="button" data-action="speakerBookChoose">${target?'Изменить':'Выбрать'}</button><button type="button" data-action="speakerPaletteImport" title="Взять индивидуальные цвета из записи лорбука">Цвета из лорбука</button>${target?'<button type="button" data-action="speakerBookClear">Отвязать</button>':''}</div>
   <details class="mw-speaker-ready-group" ${ui.speakerReadyOpen?'open':''}><summary>Существующие маркеры <small>${SPEAKER_CATALOG.length} · нажми, чтобы настроить цвета</small></summary><div class="mw-speaker-ready-grid">${builtin}</div></details>
    <div class="mw-speaker-heading"><strong>Другие персонажи</strong><small>Введи имя и выбери цвет. MAWS использует имеющийся маркер или создаст новый в выбранной выше записи.</small></div>
   <form class="mw-editform mw-speaker-create" data-form="speakerCreate">
@@ -4020,7 +4041,8 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
   if(ok){b.textContent='Скопировано';}else host.prompt('Скопируй строку для лорбука:',value);
   return;
  }
-  if(a==='speakerBookChoose'){
+  if(a==='speakerPaletteImport'){void mawsImportSpeakerColorsFromLorebook(ctx()).then(n=>{ui.speakerNote='Цвета из лорбука применены: '+n;redraw();}).catch(e=>host.alert(String(e.message||e)));return;}
+ if(a==='speakerBookChoose'){
    try{await mawsSpeakerTargetDialog(c);}catch(err){host.alert('Не удалось открыть выбор записи: '+String(err?.message||err));}return;
   }
   if(a==='speakerBookClear'){
