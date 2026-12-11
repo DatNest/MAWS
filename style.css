@@ -1423,7 +1423,7 @@ to{opacity:1;transform:none}
 
 
 /* MAWS — dialogue chips for every registered speaker, independent of fandom or card. */
-#chat .mes:not([is_user="true"]) .mes_text :is(strong,b).npc-dialogue[data-mw-speaker]::before{
+#chat .mes:not([is_user="true"]) .mes_text :is(strong,b,span).npc-dialogue[data-mw-speaker]::before{
   content:attr(data-mw-speaker);
   display:inline-block;
   vertical-align:baseline;
@@ -1437,7 +1437,34 @@ to{opacity:1;transform:none}
   background:color-mix(in srgb,currentColor 8%,transparent);
   font-style:normal;
 }
-#chat .mes:not([is_user="true"]) .mes_text :is(strong,b).npc-dialogue[data-mw-speaker]{
+#chat .mes:not([is_user="true"]) .mes_text :is(strong,b,span).npc-dialogue[data-mw-speaker]{
   font-family:Georgia,serif;
   font-weight:600;
 }
+
+
+/* Native extension settings inherit the imported MAWS palette, too. */
+#maws-native-settings{
+ --mn-paper:var(--maws-color-0,var(--SmartThemeBlurTintColor,#282c32));
+ --mn-line:var(--maws-color-17,var(--SmartThemeBorderColor,#5e646c));
+ --mn-ink:var(--maws-color-9,var(--SmartThemeBodyColor,#e8e5e1));
+ --mn-muted:var(--maws-color-13,var(--SmartThemeBodyColor,#c5bec0));
+ --mn-accent:var(--maws-color-11,var(--SmartThemeQuoteColor,#bda7ac));
+}
+#maws-native-settings .maws-native-switch{
+ background:var(--maws-color-8,var(--SmartThemeBlurTintColor,#34363b));
+ border-color:var(--mn-line);
+}
+#maws-native-settings .maws-native-switch-track{
+ background:var(--maws-color-7,#56595f);
+ border-color:var(--mn-line);
+}
+#chat .mw-panel .mw-speaker-imported-title{
+ padding:10px 12px 4px;color:var(--maws-color-13,#c5bec0);
+ font:600 11px/1.5 system-ui,sans-serif;
+}
+#chat .mw-panel .mw-speaker-extra-list{
+ border-top:1px solid var(--maws-color-2,#586b78);
+ display:grid;gap:8px;padding:8px 12px 12px;
+}
+#chat .mw-panel .mw-speaker-extra-list .mw-speaker-entry{margin:0}
