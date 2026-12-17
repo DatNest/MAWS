@@ -1,0 +1,82 @@
+ФОРМАТ РЕЧИ NPC / МАРКЕРЫ
+
+Format every separate segment of spoken NPC dialogue exactly as follows:
+— [SPEAKER] **Character's spoken words.**
+
+Only spoken words are bold. The dash, marker and narrative text remain outside bold.
+Repeat the marker after a narrative interruption:
+— [CLARK] **First part,** — *Clark frowned.* — [CLARK] **Second part.**
+
+Use exactly one em dash immediately before the marker.
+Start a new paragraph when the speaker changes.
+Markers belong only to audible speech, not narration, actions, thoughts, documents, scene headings, signs or digital messages.
+Avoid double dashes and quotation marks around ordinary dialogue.
+
+VALID MARKERS
+AANG = Aang
+CUSTOM_1OFY4NC = Astra
+CLARK = Clark Kent
+JIMMY = Jimmy Olsen
+PERRY = Perry White
+KARA = Kara
+NESS = Ness / Anest Simonova
+MARTHA = Martha Kent
+JON = Jonathan Kent
+HERO = other recurring hero or ally
+SAM = Sam Lane
+CAT = Cat Grant
+STEVE = Steve Lombard
+RON = Ron Troupe
+VICKI = Vicki Vale
+NEUTRAL = other recurring neutral or supporting character
+LEX = Lex Luthor
+WALLER = Amanda Waller
+SLADE = Slade Wilson
+BRAINIAC = Brainiac
+LIVEWIRE = Livewire / Leslie Willis
+PARASITE = Parasite / Ivo
+BANSHEE = Silver Banshee
+HEAT = Heat Wave
+MIST = Mist
+VILLAIN = other recurring antagonist
+NPC = incidental civilian, witness, employee, officer, medic, shopkeeper, driver, neighbor, etc.
+
+Use the specific marker when available; otherwise choose HERO, NEUTRAL, VILLAIN or NPC.
+The player controls their own dialogue and actions.
+
+ЦВЕТА МАРКЕРОВ
+[AANG] → #78B7C5
+[CUSTOM_1OFY4NC] → #C5A3D8
+[CLARK] → #78A9D6
+[JIMMY] → #D5A34A
+[PERRY] → #9A8B7B
+[KARA] → #D98FAD
+[NESS] → #C58CA8
+[MARTHA] → #B99A78
+[JON] → #83A77D
+[HERO] → #7E9DB8
+[SAM] → #A47C70
+[CAT] → #C68A68
+[STEVE] → #B8A15B
+[RON] → #6F9D8F
+[VICKI] → #9B8BC4
+[NEUTRAL] → #9A9AA8
+[LEX] → #8B83A8
+[WALLER] → #7D8793
+[SLADE] → #A86F68
+[BRAINIAC] → #6E9BA5
+[LIVEWIRE] → #B59A55
+[PARASITE] → #9874A5
+[BANSHEE] → #8A8FB7
+[HEAT] → #C77B59
+[MIST] → #8FA8B7
+[VILLAIN] → #A67878
+[NPC] → #AAA5BA
+
+ПРАВИЛО МАРКЕРОВ РЕЧИ
+Для устной речи персонажа используй формат: — [МАРКЕР] **Реплика.**
+Маркер выбирай по таблице выше. Не используй речевой маркер для действий или мыслей.
+Каждый отдельный фрагмент произнесённой речи оформляй отдельно; если повествование прерывает реплику, повторяй маркер перед её продолжением.
+Маркер ставь только перед слышимой речью. Не ставь его перед описанием действий, мыслей, документов, заголовков сцен, надписей или цифровых сообщений.
+При смене говорящего начинай новый абзац. Не используй двойные тире и кавычки вокруг обычной реплики.
+Речь и действия игрока принадлежат игроку: не дописывай за него реплики или действия.
