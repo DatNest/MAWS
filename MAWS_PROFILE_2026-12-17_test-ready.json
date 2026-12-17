@@ -1,0 +1,261 @@
+{
+  "format": "maws-player-profile",
+  "format_version": 1,
+  "variant": "universal-roleplay",
+  "engine": 44,
+  "exported_at": "2026-12-17T19:21:56.500Z",
+  "source_chat": "MAWS — Метрополис - 2026-10-26@11h51m53s562ms imported",
+  "summary": {
+    "active": 0,
+    "queued": 0,
+    "archived": 0,
+    "npcs": 1,
+    "memories": 1,
+    "generated": 0
+  },
+  "state": {
+    "requestOverrides": {},
+    "enabled": true,
+    "auditorProfileId": "",
+    "romanceTracking": true,
+    "socialInfluence": "moderate",
+    "version": 44,
+    "promptOverrides": {},
+    "questDates": {},
+    "serial": 1,
+    "tab": "people",
+    "openArchive": false,
+    "questSection": "active",
+    "lastAuditReport": null,
+    "openMain": true,
+    "openNpcs": false,
+    "peopleSection": "npcs",
+    "npcFilter": "Все",
+    "questGenre": "Все",
+    "questBuddies": [],
+    "archiveQuery": "",
+    "archiveSort": "chronology",
+    "generated": {},
+    "questOverrides": {},
+    "detachedDefs": {},
+    "retiredIds": [],
+    "suppressed": [],
+    "directorOpen": false,
+    "inspected": null,
+    "packs": {},
+    "theme": {},
+    "sceneAuto": true,
+    "questSummaries": {},
+    "questMemoryEnabled": false,
+    "questMemoryBook": "",
+    "questMemoryRefs": {},
+    "secretReveals": {},
+    "questCalls": 0,
+    "questProposalHistory": [],
+    "skippedAuthoredSides": [],
+    "avatarOverrides": {},
+    "speakerStyles": [
+      {
+        "id": "AANG",
+        "name": "Aang",
+        "color": "#78B7C5"
+      },
+      {
+        "id": "CUSTOM_1OFY4NC",
+        "name": "Astra",
+        "color": "#C5A3D8"
+      },
+      {
+        "id": "CLARK",
+        "name": "Clark Kent",
+        "color": "#78A9D6"
+      },
+      {
+        "id": "JIMMY",
+        "name": "Jimmy Olsen",
+        "color": "#D5A34A"
+      },
+      {
+        "id": "PERRY",
+        "name": "Perry White",
+        "color": "#9A8B7B"
+      },
+      {
+        "id": "KARA",
+        "name": "Kara",
+        "color": "#D98FAD"
+      },
+      {
+        "id": "NESS",
+        "name": "Ness / Anest Simonova",
+        "color": "#C58CA8"
+      },
+      {
+        "id": "MARTHA",
+        "name": "Martha Kent",
+        "color": "#B99A78"
+      },
+      {
+        "id": "JON",
+        "name": "Jonathan Kent",
+        "color": "#83A77D"
+      },
+      {
+        "id": "HERO",
+        "name": "other recurring hero or ally",
+        "color": "#7E9DB8"
+      },
+      {
+        "id": "SAM",
+        "name": "Sam Lane",
+        "color": "#A47C70"
+      },
+      {
+        "id": "CAT",
+        "name": "Cat Grant",
+        "color": "#C68A68"
+      },
+      {
+        "id": "STEVE",
+        "name": "Steve Lombard",
+        "color": "#B8A15B"
+      },
+      {
+        "id": "RON",
+        "name": "Ron Troupe",
+        "color": "#6F9D8F"
+      },
+      {
+        "id": "VICKI",
+        "name": "Vicki Vale",
+        "color": "#9B8BC4"
+      },
+      {
+        "id": "NEUTRAL",
+        "name": "other recurring neutral or supporting character",
+        "color": "#9A9AA8"
+      },
+      {
+        "id": "LEX",
+        "name": "Lex Luthor",
+        "color": "#8B83A8"
+      },
+      {
+        "id": "WALLER",
+        "name": "Amanda Waller",
+        "color": "#7D8793"
+      },
+      {
+        "id": "SLADE",
+        "name": "Slade Wilson",
+        "color": "#A86F68"
+      },
+      {
+        "id": "BRAINIAC",
+        "name": "Brainiac",
+        "color": "#6E9BA5"
+      },
+      {
+        "id": "LIVEWIRE",
+        "name": "Livewire / Leslie Willis",
+        "color": "#B59A55"
+      },
+      {
+        "id": "PARASITE",
+        "name": "Parasite / Ivo",
+        "color": "#9874A5"
+      },
+      {
+        "id": "BANSHEE",
+        "name": "Silver Banshee",
+        "color": "#8A8FB7"
+      },
+      {
+        "id": "HEAT",
+        "name": "Heat Wave",
+        "color": "#C77B59"
+      },
+      {
+        "id": "MIST",
+        "name": "Mist",
+        "color": "#8FA8B7"
+      },
+      {
+        "id": "VILLAIN",
+        "name": "other recurring antagonist",
+        "color": "#A67878"
+      },
+      {
+        "id": "NPC",
+        "name": "incidental civilian, witness, employee, officer, medic, shopkeeper, driver, neighbor, etc.",
+        "color": "#AAA5BA"
+      }
+    ],
+    "speakerBookRef": {
+      "book": "MAWS_01_World_and_NPCs_VECTOR_ONLY",
+      "name": "Формат речи NPC / Маркеры",
+      "uid": 1,
+      "contentHash": ""
+    }
+  },
+  "snapshot": {
+    "quests": {},
+    "people": [
+      {
+        "id": "MAWS_CHAT_CHARACTER",
+        "name": "MAWS — Метрополис",
+        "role": "Протагонист",
+        "score": 0,
+        "met": true,
+        "note": "",
+        "thought": "Смешно, как она переживала, что этот алкаш мне что-то сделает — но приятно, что не пустила одного",
+        "thoughtMode": "SCENE",
+        "thoughtAt": 196
+      }
+    ],
+    "npcs": [
+      {
+        "id": "ilgam",
+        "name": "Ильгам",
+        "short": "Пропитый сосед Несс снизу",
+        "gender": "Мужской",
+        "fixed": "boy, adult,middle-aged, skinny, bald, gaunt face, hooked bulbous nose, bloodshot eyes, stubble, stooped posture",
+        "note": "Всегда пьяный, еле говорит",
+        "role": "NPC",
+        "score": -40,
+        "relationshipStatus": "Враждующие соседи",
+        "met": true,
+        "hidden": false,
+        "tags": [],
+        "manuallyCreated": true,
+        "manualPriorityAt": 178,
+        "sourceName": "Ильгам",
+        "inactive": false
+      }
+    ],
+    "focus": null,
+    "pausedFocus": false,
+    "world": {
+      "investigation": []
+    },
+    "scene": {
+      "place": "Коридор и проём кухни квартиры Несс",
+      "time": "26 октября 2024 года · поздний вечер",
+      "present": [
+        "Несс",
+        "Кларк"
+      ],
+      "summary": "Через пятнадцать минут Несс вышла из душа, выпила таблетку и позвала Кларка; он уже принял заказ с роллами у двери, накрыл на стол, отгоняя котов от рыбы, и вышел в коридор, предложив сперва вместе уб",
+      "dateISO": "2024-10-26"
+    },
+    "memories": [
+      {
+        "id": "mqo49zw",
+        "text": "Несс$$страдает$$астмой",
+        "pinned": false,
+        "at": 180
+      }
+    ],
+    "pendingOffers": []
+  }
+}
