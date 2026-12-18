@@ -2019,7 +2019,17 @@ let scenePromise=Promise.resolve(),sceneBusy=false,sceneQueued=false,generationR
 // No startup/autoload tasks for previously played replies. Explicit user actions
 // and new completions in THIS page session are the only eligible triggers.
 const freshTurnPairs=new Map(),freshCompletionTurns=new Map(),manualCompletionIds=new Set();
-let generatingAt=null;
+let generatingAt=null,generationStartedAt=0;
+// GENERATION_ENDED is only emitted when SillyTavern hides its Stop button. A
+// slash command or a missing connection emits GENERATION_STARTED without it,
+// so the flag alone can stay set forever. Trust the button; the flag only
+// covers the short gap before the button appears.
+function mawsGenerating(){
+ const stop=doc.getElementById('mes_stop');
+ if(!stop)return generationRunning;
+ if(stop.style.display&&stop.style.display!=='none')return true;
+ return generationRunning&&Date.now()-generationStartedAt<5000;
+}
 
 function currentScope(c){return [c.characterId,c.groupId,c.getCurrentChatId?.()].join('|');}
 // Transient action feedback survives panel rerenders but never enters roleplay history.
@@ -2111,7 +2121,7 @@ function jsonObjectFromModel(raw){
 function validDateISO(s){if(typeof s!=='string'||!/^20\d\d-\d\d-\d\d$/.test(s))return false;const d=new Date(s+'T12:00:00Z');return !Number.isNaN(d.getTime())&&d.toISOString().slice(0,10)===s;}
 function queueSceneScan(force=false){
  if(!force){
-  if(sceneQueued||generationRunning)return scenePromise;
+  if(sceneQueued||mawsGenerating())return scenePromise;
   const c=ctx(),id=lastAssistant(c.chat||[]);
   if(id<0||!mawsAllowsSilentSceneScan(freshTurnPairs.get(currentScope(c)),scenePairSig(c.chat,id)))return scenePromise;
  }
@@ -3792,7 +3802,7 @@ for(const el of eligible){const id=Number(el.getAttribute('mesid'));if(!Number.i
    destination.classList.add('mw-director-visible');
   }else console.warn('[MAWS] Dev panel was requested but not rendered: latest message missing or another tab active.');
  }
- watchCompletions(c,getView(c));if(last>=0&&mawsAllowsSilentSceneScan(freshTurnPairs.get(scope),scenePairSig(chat,last))&&!generationRunning&&!sceneBusy&&!sceneQueued&&s.sceneAuto!==false&&mawsServiceProfile(s)&&!(timelineRecord(c,s,last)?.sceneScanned&&timelineRecord(c,s,last)?.sceneReceiptVersion===SCENE_RECEIPT_VERSION&&timelineRecord(c,s,last)?.scenePairSig===scenePairSig(chat,last)))void queueSceneScan(false);
+ watchCompletions(c,getView(c));if(last>=0&&mawsAllowsSilentSceneScan(freshTurnPairs.get(scope),scenePairSig(chat,last))&&!mawsGenerating()&&!sceneBusy&&!sceneQueued&&s.sceneAuto!==false&&mawsServiceProfile(s)&&!(timelineRecord(c,s,last)?.sceneScanned&&timelineRecord(c,s,last)?.sceneReceiptVersion===SCENE_RECEIPT_VERSION&&timelineRecord(c,s,last)?.scenePairSig===scenePairSig(chat,last)))void queueSceneScan(false);
 }catch(err){mwLastRenderError=String(err?.stack||err).slice(0,900);mwDebugRecord('render-error',mwLastRenderError);console.error('[MAWS] render',err);}finally{observer.takeRecords();busy=false;}}
 function schedule(){if(!stopped&&frame===null)frame=host.requestAnimationFrame(render);}
 function redraw(){schedule();void promptSync();}
@@ -4167,8 +4177,22 @@ function mawsMutationNeedsRender(record){
  return false;
 }
 const observer=new host.MutationObserver(recs=>{
- if(stopped||busy||generationRunning)return;
- if(recs.some(mawsMutationNeedsRender))schedule();
+ if(stopped||busy)return;
+ // Check every record: each one clears the "decorated" mark of its own message.
+ // Skipping records here (or stopping at the first match) leaves a stale mark,
+ // and the raw [NAME] tags of that message would never be hidden again.
+ const changed=recs.filter(mawsMutationNeedsRender);
+ if(!changed.length)return;
+ if(mawsGenerating()){
+  // The streamed message and new messages are redrawn on GENERATION_ENDED.
+  const live=mawsObservedRoot?.querySelector('.mes.last_mes');
+  const other=changed.some(r=>{
+   const target=r.target.nodeType===3?r.target.parentElement:r.target;
+   return target?.closest?.('.mes_text,.mes-text')&&!live?.contains(target);
+  });
+  if(!other)return;
+ }
+ schedule();
 });
 function mawsWatchCurrentChat(){
  const next=doc.getElementById('chat');
@@ -4215,9 +4239,13 @@ function mawsOnHudOpenClick(e){
 doc.addEventListener('change',mawsOnHudToggle,true);
 doc.addEventListener('click',mawsOnHudOpenClick,true);
 
-const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_DELETED','GENERATION_STARTED','GENERATION_ENDED','MESSAGE_SENT']){const ev=initial.event_types?.[name];if(ev&&initial.eventSource){const fn=()=>{
+const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_DELETED','GENERATION_STARTED','GENERATION_ENDED','MESSAGE_SENT']){const ev=initial.event_types?.[name];if(ev&&initial.eventSource){const fn=(...args)=>{
+ // SillyTavern also "generates" without calling the model to count prompt tokens
+ // (on every chat opening and after every reply). Such a dry run never ends with
+ // GENERATION_ENDED and must not count as a running generation.
+ if(name==='GENERATION_STARTED'&&args[2]===true){redraw();return;}
  if(name==='GENERATION_STARTED'){
-  generationRunning=true;
+  generationRunning=true;generationStartedAt=Date.now();
   try{const now=ctx(),last=lastAssistant(now.chat||[]);generatingAt={scope:currentScope(now),last,pair:last>=0?scenePairSig(now.chat,last):''};}catch(_){generatingAt=null;}
  }
  if(name==='GENERATION_ENDED'){
@@ -4234,7 +4262,7 @@ const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERE
  if(name==='CHAT_CHANGED'){generationRunning=false;generatingAt=null;}
 
  // The visible text is still being streamed; let ST render it first.
- if(name==='MESSAGE_UPDATED'&&generationRunning)return;
+ if(name==='MESSAGE_UPDATED'&&mawsGenerating())return;
  if(['CHAT_CHANGED','MESSAGE_SENT','MESSAGE_SWIPED','MESSAGE_EDITED','MESSAGE_DELETED','MESSAGE_UPDATED','GENERATION_ENDED','CHARACTER_MESSAGE_RENDERED'].includes(name)){
   mawsChatRevision++;readMemo=null;
  }
