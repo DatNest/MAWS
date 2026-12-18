@@ -707,11 +707,14 @@ to{opacity:1;transform:none}
 #chat .mw-panel .mw-archive-result::-webkit-scrollbar-thumb,#chat .mw-offer-slot .mw-completion-result::-webkit-scrollbar-thumb{background:var(--maws-color-501,#c8ab79);border-radius:8px}
 @media (max-width:630px){
 #chat .mes .mw-panel .mw-compact-toggle{min-height:45px!important;padding:9px 10px!important;gap:7px!important}
-#chat .mes .mw-panel .mw-compact-copy{gap:7px!important}
-#chat .mes .mw-panel .mw-compact-group{gap:5px!important}
-#chat .mes .mw-panel .mw-compact-datetime{max-width:58%!important}
-#chat .mes .mw-panel .mw-compact-date{flex:1 1 0!important;min-width:0!important;max-width:102px!important;overflow:hidden!important;text-overflow:ellipsis!important;white-space:nowrap!important}
-#chat .mes .mw-panel .mw-compact-time{flex:0 0 auto!important;white-space:nowrap!important}
+/* Date, time and place share one row while they fit; otherwise the place moves
+   to its own row. Long values wrap beside their icon instead of overlapping. */
+#chat .mes .mw-panel .mw-compact-copy{flex-wrap:wrap!important;gap:3px 14px!important;white-space:normal!important}
+#chat .mes .mw-panel .mw-compact-group{position:relative!important;flex:0 1 auto!important;max-width:100%!important;min-height:18px!important;padding-inline-start:23px!important;gap:0 12px!important;white-space:normal!important}
+#chat .mes .mw-panel .mw-compact-group>.mw-svg-icon{position:absolute!important;inset-inline-start:0!important;top:0!important;margin:0!important}
+#chat .mes .mw-panel .mw-compact-datetime{flex-wrap:wrap!important}
+#chat .mes .mw-panel :is(.mw-compact-divider,.mw-compact-sep){display:none!important}
+#chat .mes .mw-panel :is(.mw-compact-date,.mw-compact-time,.mw-compact-place){flex:0 1 auto!important;min-width:0!important;max-width:100%!important;overflow:visible!important;white-space:normal!important;overflow-wrap:anywhere!important}
 #chat .mes .mw-panel .mw-compact-copy :is(span,time,b,small){font-size:11.5px!important}
 #chat .mes .mw-panel .mw-compact-chevron{flex-basis:25px!important;width:25px!important;height:25px!important}
 #chat .mes .mw-panel .mw-head{padding:9px 10px 4px!important}
