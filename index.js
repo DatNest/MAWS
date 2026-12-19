@@ -61,7 +61,7 @@ function renderPanel() {
   const c = getContext(), valid = !!currentScope(c), enabled = isEnabled(c);
   const input = panel.querySelector('#maws-native-enabled');
   if (input) { input.checked = enabled; input.disabled = !valid || panel.dataset.loading === 'true' || panel.dataset.saving === 'true'; }
-  for (const button of panel.querySelectorAll('[data-maws-open],[data-maws-display]')) {
+  for (const button of panel.querySelectorAll('[data-maws-open],[data-maws-display],[data-maws-config]')) {
     button.disabled = !valid || !enabled || !state.running;
   }
   const note = panel.querySelector('[data-maws-status]');
@@ -94,8 +94,8 @@ function mountPanel() {
         <span class="maws-native-switch-label"><b>Включить MAWS в этом чате</b><small>В других чатах режим не изменится</small></span>
       </label>
       <div id="maws-native-hint" class="maws-native-status" data-maws-status role="status" aria-live="polite"></div>
-      <div class="maws-native-actions"><button type="button" class="maws-native-open" data-maws-open>Открыть панель MAWS</button><button type="button" class="maws-native-open maws-native-display" data-maws-display>Что показывать</button></div>
-      <p class="maws-native-note">Оформление, цвета, промпты, задания и переключатель сохраняются в метаданных этой ролевой. Кэш остаётся в памяти браузера; отдельные копии чатов не создаются.</p>
+      <div class="maws-native-actions"><button type="button" class="maws-native-open" data-maws-open>Открыть панель MAWS</button><button type="button" class="maws-native-open maws-native-display" data-maws-display>Что показывать</button><button type="button" class="maws-native-open maws-native-config" data-maws-config>Настройки</button></div>
+      <p class="maws-native-note">MAWS включается отдельно в каждом чате. Настройки можно сделать одинаковыми для всех чатов: «Настройки» → «Общие настройки». Отношения, задания и память у каждого чата свои.</p>
     </div>`;
   panel.addEventListener('change', event => {
     if (event.target?.id !== 'maws-native-enabled') return;
@@ -120,6 +120,9 @@ function mountPanel() {
       const note = panel.querySelector('[data-maws-status]');
       if (note) note.textContent = 'Нужен хотя бы один ответ персонажа в чате.';
     }
+  });
+  panel.querySelector('[data-maws-config]')?.addEventListener('click', () => {
+    window.__MAWS_NATIVE_BRIDGE__?.openSettings?.();
   });
   panel.querySelector('[data-maws-display]')?.addEventListener('click', () => {
     window.__MAWS_NATIVE_BRIDGE__?.openDisplay?.();
