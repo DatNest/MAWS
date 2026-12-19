@@ -306,7 +306,6 @@
 #chat .mw-panel .mw-memory-group-head small{font:11px/1.4 system-ui,sans-serif;color:var(--maws-color-13,#aebeca)}
 #chat .mw-panel .mw-memory-group-icon{display:grid;place-items:center;flex:0 0 27px;width:27px;height:27px;border:1px solid var(--maws-color-2,#586b78);border-radius:7px;color:var(--maws-color-16,#d8bc87);font-size:15px}
 #chat .mw-panel .mw-memory-toggle{display:flex;align-items:flex-start;gap:11px;min-width:0;padding:10px 12px;border:1px solid var(--maws-color-2,#586b78);border-radius:8px;background:var(--maws-color-0,#242c35);cursor:pointer}
-#chat .mw-panel .mw-memory-toggle input{flex:none;margin:3px 0 0;width:16px;height:16px;accent-color:var(--maws-color-16,#d8bc87)}
 #chat .mw-panel .mw-memory-toggle span{display:grid;gap:4px;flex:1;min-width:0}
 #chat .mw-panel .mw-memory-toggle b{font:600 12px/1.45 system-ui,sans-serif;color:var(--maws-color-9,#eef2f5)}
 #chat .mw-panel .mw-memory-toggle small,#chat .mw-panel .mw-memory-explain,#chat .mw-panel .mw-memory-book small{margin:0;font:11px/1.55 system-ui,sans-serif;color:var(--maws-color-13,#aebeca)}
@@ -397,7 +396,6 @@
 #chat .mw-panel details > summary{color:var(--maws-color-248,#dfe9f1)!important;cursor:pointer!important;text-shadow:none!important;border-color:var(--maws-color-249,#566a78)!important;box-shadow:none!important}
 #chat .mw-panel .mw-bounded > summary{background:var(--maws-color-250,#293640)!important}
 #chat .mw-panel details > summary:hover{color:var(--maws-color-41,#fff)!important}
-#chat .mw-panel input[type="checkbox"]{accent-color:var(--maws-color-251,#b7a06d)!important}
 #chat .mw-panel input::placeholder,#mw-skip-pop input::placeholder{color:var(--maws-color-252,#9baebd)!important;opacity:1!important}
 #send_form #mw-skip-box,#leftSendForm > #mw-skip-box,#rightSendForm > #mw-skip-box{box-sizing:border-box!important;display:inline-flex!important;flex:0 0 34px!important;width:34px!important;min-width:34px!important;height:34px!important;min-height:34px!important;margin:0 2px!important;padding:0!important;opacity:1!important;position:relative!important;align-self:center!important;z-index:2!important;border:0!important;background:transparent!important;overflow:visible!important}
 #send_form #mw-skip-btn{appearance:none!important;-webkit-appearance:none!important;display:inline-grid!important;place-items:center!important;box-sizing:border-box!important;width:34px!important;height:34px!important;min-width:34px!important;min-height:34px!important;margin:0!important;padding:0!important;border:1px solid var(--maws-color-253,#708794)!important;border-radius:8px!important;background:var(--maws-color-254,#324550)!important;color:var(--maws-color-255,#e7eef3)!important;font-family:inherit!important;font-size:16px!important;line-height:1!important;box-shadow:none!important;text-shadow:none!important;cursor:pointer!important}
@@ -522,7 +520,6 @@ to{opacity:1;transform:none}
 #chat .mw-panel .mw-timeline-tools b{font-size:12px}
 #chat .mw-panel .mw-timeline-tools small{line-height:1.45;opacity:.85}
 #chat .mw-panel .mw-timeline-tools label{display:flex;align-items:center;gap:8px;font-size:12px}
-#chat .mw-panel .mw-timeline-tools input[type=checkbox]{appearance:auto!important;width:14px!important;height:14px!important;flex:0 0 14px!important;min-width:14px!important;margin:0!important}
 
 #chat .mw-panel .mw-director-visible{outline:2px solid var(--maws-color-330,#d1b98c)!important;outline-offset:2px;scroll-margin-top:20px}
 #chat .mw-panel .mw-archive-note{display:block;margin-top:8px;opacity:.75;line-height:1.4}
@@ -1350,3 +1347,194 @@ to{opacity:1;transform:none}
 #chat .mw-panel .mw-request-grid input{display:block;box-sizing:border-box;width:100%;min-width:0;margin:0;padding:6px 8px;font-variant-numeric:tabular-nums}
 #chat .mw-panel .mw-request-form .mw-prompt-save{position:static;box-shadow:none}
 @media(max-width:480px){#chat .mw-panel .mw-request-grid{grid-template-columns:1fr}}
+
+/* One checkbox for every MAWS surface. The shared min-height of text fields and
+   SillyTavern's own checkbox styles used to stretch it, so its box is set here in full. */
+#chat .mw-panel.mw-panel.mw-panel input[type="checkbox"],
+.mw-popup input[type="checkbox"] {
+  appearance: none;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-block;
+  flex: 0 0 18px;
+  align-self: center;
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 1.5px solid var(--maws-color-13, #aebeca) !important;
+  border-radius: 5px !important;
+  background: transparent !important;
+  box-shadow: none;
+  filter: none;
+  transform: none;
+  cursor: pointer;
+  transition: background-color .12s ease-out, border-color .12s ease-out;
+}
+#chat .mw-panel.mw-panel.mw-panel .mw-memory-toggle input[type="checkbox"] { align-self: flex-start; margin-top: 2px; }
+#chat .mw-panel.mw-panel.mw-panel input[type="checkbox"]::before,
+.mw-popup input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  inset: auto;
+  inset-block-start: 1.5px;
+  inset-inline-start: 5px;
+  width: 5px;
+  height: 9px;
+  box-sizing: border-box;
+  border: solid var(--maws-color-0, #242c35);
+  border-width: 0 2px 2px 0;
+  background: none;
+  box-shadow: none;
+  clip-path: none;
+  transform: rotate(45deg);
+  transform-origin: center;
+  opacity: 0;
+  transition: opacity .12s ease-out;
+}
+#chat .mw-panel.mw-panel.mw-panel input[type="checkbox"]:checked,
+.mw-popup input[type="checkbox"]:checked {
+  border-color: var(--maws-color-16, #d8bc87) !important;
+  background: var(--maws-color-16, #d8bc87) !important;
+}
+#chat .mw-panel.mw-panel.mw-panel input[type="checkbox"]:checked::before,
+.mw-popup input[type="checkbox"]:checked::before { opacity: 1; }
+#chat .mw-panel.mw-panel.mw-panel input[type="checkbox"]:disabled,
+.mw-popup input[type="checkbox"]:disabled { opacity: .5; cursor: default; }
+
+/* Switched-off parts of the panel */
+#chat .mw-panel :is(.mw-tabs, .mw-people-windows, .mw-memory-group)[hidden] { display: none !important; }
+#chat .mw-panel .mw-no-relations .mw-main-info:empty { display: none !important; }
+#chat .mw-panel .mw-tabs { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(max-content, 1fr); }
+
+/* "What to show" window */
+#chat .mw-panel .mw-show-link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 7px 12px;
+  border: 1px solid var(--maws-color-2, #586b78);
+  border-radius: 8px;
+  background: var(--maws-color-78, #354650);
+  color: var(--maws-color-79, #f0f5f8);
+  font: 600 12px/1.35 system-ui, sans-serif;
+  text-align: start;
+  cursor: pointer;
+}
+#chat .mw-panel .mw-show-link:hover { border-color: var(--maws-color-16, #d8bc87); }
+#chat .mw-panel .mw-show-link .mw-svg-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--maws-color-16, #d8bc87); }
+.mw-show { --mw-popup-width: 560px; }
+.mw-show > section { padding: 0; border-radius: 14px; text-align: start; }
+.mw-show header { align-items: center; padding: 14px 16px 0 18px; }
+.mw-show header strong { font: 700 17px/1.3 system-ui, sans-serif; text-wrap: balance; }
+.mw-show header button { flex: none; font: 13px/1.3 system-ui, sans-serif; border-color: transparent; background: transparent; color: var(--maws-color-13, #aebeca); }
+.mw-show header button:hover { color: var(--maws-color-9, #e2e8eb); }
+.mw-show .mw-show-lead { margin: 4px 18px 16px; max-width: 62ch; color: var(--maws-color-13, #aebeca); font-size: 13px; line-height: 1.5; text-wrap: pretty; overflow-wrap: break-word; }
+.mw-show .mw-show-group { min-width: 0; margin: 0 0 16px; padding: 0 8px; border: 0; }
+.mw-show .mw-show-group legend { float: none; width: auto; margin: 0; padding: 0 10px 4px; color: var(--maws-color-16, #d8bc87); font: 600 13px/1.4 system-ui, sans-serif; }
+.mw-show .mw-show-row {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr) minmax(0, auto);
+  align-items: center;
+  gap: 4px 13px;
+  min-height: 48px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  box-sizing: border-box;
+  cursor: pointer;
+  transition: background-color .12s ease-out;
+}
+.mw-show .mw-show-row:hover { background: var(--maws-color-78, #354650); }
+.mw-show .mw-show-text { min-width: 0; overflow-wrap: break-word; }
+.mw-show .mw-show-text b { display: block; font: 600 14px/1.35 system-ui, sans-serif; }
+.mw-show .mw-show-text small { color: var(--maws-color-13, #aebeca); opacity: 1; font-size: 12px; line-height: 1.4; text-wrap: pretty; }
+.mw-show .mw-show-sample {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  color: var(--maws-color-9, #e2e8eb);
+  font: 12px/1.35 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  transition: opacity .15s ease-out, filter .15s ease-out;
+}
+.mw-show .mw-show-sample b { font-weight: 600; }
+.mw-show .mw-show-row:not(:has(:checked)) .mw-show-sample { opacity: .28; filter: grayscale(1); text-decoration: line-through; }
+.mw-show .mw-show-row:not(:has(:checked)) .mw-show-text b { color: var(--maws-color-13, #aebeca); font-weight: 500; }
+.mw-show-meter { position: relative; width: 58px; height: 6px; overflow: hidden; border-radius: 3px; background: var(--maws-color-2, #586b78); }
+.mw-show-meter i { position: absolute; inset-block: 0; inset-inline-start: 50%; width: 21%; background: #71c2a0; }
+.mw-show-heart { color: #f07dac; }
+.mw-show-face { display: grid; place-items: center; width: 22px; height: 22px; box-sizing: border-box; border: 1px solid var(--maws-color-13, #aebeca); border-radius: 50%; font-size: 11px; line-height: 1; }
+.mw-show-chip { padding: 2px 8px; border: 1px solid var(--maws-color-2, #586b78); border-radius: 10px; }
+.mw-show-steps { display: inline-flex; gap: 3px; }
+.mw-show-steps i { width: 9px; height: 6px; border-radius: 2px; background: var(--maws-color-2, #586b78); }
+.mw-show-steps i:nth-child(-n + 2) { background: var(--maws-color-16, #d8bc87); }
+.mw-show .mw-show-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  padding: 11px 18px;
+  border-top: 1px solid var(--maws-color-2, #586b78);
+  background: var(--maws-color-0, #242c35);
+}
+.mw-show .mw-show-total { color: var(--maws-color-13, #aebeca); font: 12.5px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.mw-show .mw-show-foot button { min-height: 36px; padding: 7px 14px; border-radius: 8px; font: 600 13px/1.3 system-ui, sans-serif; white-space: nowrap; }
+.mw-show .mw-show-foot button:disabled { opacity: .45; cursor: default; }
+.mw-show .mw-show-foot .mw-show-done { border-color: var(--maws-color-16, #d8bc87); }
+#maws-native-settings .maws-native-actions { display: grid; gap: 8px; }
+#maws-native-settings .maws-native-actions > .maws-native-display::before { content: '☑'; }
+@media (max-width: 480px) {
+  .mw-show header { padding-inline: 14px 8px; }
+  .mw-show .mw-show-lead { margin-inline: 14px; }
+  .mw-show .mw-show-group { padding-inline: 4px; }
+  .mw-show .mw-show-foot { padding-inline: 14px; }
+  .mw-show .mw-show-foot .mw-formactions { flex: 1 1 100%; }
+  .mw-show .mw-show-foot button { flex: 1 1 auto; }
+}
+
+/* Labels on phones: whole words instead of "Перс…" and "разработчик/а" */
+#chat .mes .mw-panel .mw-head { flex-wrap: wrap; }
+#chat .mes .mw-panel .mw-debug-action { white-space: nowrap !important; }
+#chat .mw-panel .mw-dev-title-copy,
+#chat .mw-panel .mw-dev-title-copy strong { overflow-wrap: break-word !important; word-break: normal !important; }
+#chat .mw-panel .mw-dev-quick-actions button,
+#chat .mw-panel .mw-dev-quick-actions button span { white-space: nowrap !important; }
+@media (max-width: 630px) {
+  #chat .mw-panel .mw-tabs button { padding: 7px 4px !important; }
+  #chat .mw-panel .mw-tabs button .mw-tab-main { flex-direction: column !important; gap: 4px !important; }
+  #chat .mw-panel .mw-tabs button .mw-tab-label { overflow: visible !important; text-overflow: clip !important; }
+  #chat .mw-panel .mw-dev-heading { flex-wrap: wrap; }
+  #chat .mw-panel .mw-dev-heading strong { font-size: 15px; }
+  #chat .mw-panel .mw-dev-quick-actions { flex: 1 1 100%; }
+  #chat .mw-panel .mw-dev-quick-actions button { flex: 1 1 auto; }
+  #chat .mw-panel .mw-quest-windows:not(.mw-people-windows) { overflow: visible; padding: 0; }
+  #chat .mw-panel .mw-quest-windows:not(.mw-people-windows) .mw-quest-window { flex: 1 1 auto; min-width: 0; flex-direction: column; gap: 3px !important; padding: 7px 4px !important; }
+  /* The save bar must not cover half of the small scroll window. */
+  #chat .mw-panel .mw-prompt-save { padding: 7px 9px; }
+  #chat .mw-panel .mw-prompt-save small { display: none; }
+  #chat .mw-panel .mw-prompt-save { flex-wrap: nowrap; }
+  #chat .mw-panel .mw-prompt-save button { flex: 1 1 0; min-width: 0; }
+}
+#chat .mes .mw-panel .mw-head-brand span { white-space: nowrap !important; }
+@media (max-width: 630px) {
+  #chat .mes .mw-panel .mw-head { flex-wrap: nowrap !important; gap: 8px !important; }
+  #chat .mes .mw-panel .mw-head-tools { flex-wrap: nowrap !important; gap: 6px !important; }
+  #chat .mes .mw-panel .mw-debug-action { padding: 6px 10px !important; }
+  #chat .mes .mw-panel .mw-debug-action:not(.mw-show-action) { width: 36px !important; padding: 6px 0 !important; }
+  #chat .mes .mw-panel .mw-debug-action:not(.mw-show-action) span { display: none !important; }
+}
+@media (max-width: 480px) { #chat .mes .mw-panel .mw-head-brand .mw-svg-icon { display: none !important; } }
+#chat .mw-panel [data-action="newNpcToggle"] { margin-block-end: 10px !important; }
+#chat .mw-panel .mw-npc-searchfield { min-width: 0; max-width: 100%; box-sizing: border-box; }

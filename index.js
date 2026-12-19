@@ -61,8 +61,9 @@ function renderPanel() {
   const c = getContext(), valid = !!currentScope(c), enabled = isEnabled(c);
   const input = panel.querySelector('#maws-native-enabled');
   if (input) { input.checked = enabled; input.disabled = !valid || panel.dataset.loading === 'true' || panel.dataset.saving === 'true'; }
-  const open = panel.querySelector('[data-maws-open]');
-  if (open) open.disabled = !valid || !enabled || !state.running;
+  for (const button of panel.querySelectorAll('[data-maws-open],[data-maws-display]')) {
+    button.disabled = !valid || !enabled || !state.running;
+  }
   const note = panel.querySelector('[data-maws-status]');
   if (note) {
     note.textContent = state.error ? `Ошибка: ${state.error}` : !valid ? 'Открой чат, чтобы изменить его настройки.' :
@@ -93,7 +94,7 @@ function mountPanel() {
         <span class="maws-native-switch-label"><b>Включить MAWS в этом чате</b><small>В других чатах режим не изменится</small></span>
       </label>
       <div id="maws-native-hint" class="maws-native-status" data-maws-status role="status" aria-live="polite"></div>
-      <div class="maws-native-actions"><button type="button" class="maws-native-open" data-maws-open>Открыть панель MAWS</button></div>
+      <div class="maws-native-actions"><button type="button" class="maws-native-open" data-maws-open>Открыть панель MAWS</button><button type="button" class="maws-native-open maws-native-display" data-maws-display>Что показывать</button></div>
       <p class="maws-native-note">Оформление, цвета, промпты, задания и переключатель сохраняются в метаданных этой ролевой. Кэш остаётся в памяти браузера; отдельные копии чатов не создаются.</p>
     </div>`;
   panel.addEventListener('change', event => {
@@ -119,6 +120,9 @@ function mountPanel() {
       const note = panel.querySelector('[data-maws-status]');
       if (note) note.textContent = 'Нужен хотя бы один ответ персонажа в чате.';
     }
+  });
+  panel.querySelector('[data-maws-display]')?.addEventListener('click', () => {
+    window.__MAWS_NATIVE_BRIDGE__?.openDisplay?.();
   });
   host.appendChild(panel);
   renderPanel();
@@ -194,7 +198,7 @@ function reconcile() {
 }
 
 // SillyTavern invokes this interceptor on normal generation requests.
-window.MAWSNativeBeforeGeneration = async function (_chat, _contextSize, _abort, type) {
+window.MAWSNativeBeforeGeneration = async function (chat, _contextSize, _abort, type) {
   if (['quiet', 'impersonate'].includes(String(type ?? '').toLowerCase())) return;
   const scope = currentScope();
   if (!scope || !state.available) return;
@@ -209,6 +213,8 @@ window.MAWSNativeBeforeGeneration = async function (_chat, _contextSize, _abort,
   else await state.pending;
   if (scope !== currentScope() || !state.running || !isEnabled()) return;
   await window.__MAWS_NATIVE_BRIDGE__?.syncPrompt?.();
+  // Marks of switched-off parts in earlier replies would invite the model to repeat them.
+  window.__MAWS_NATIVE_BRIDGE__?.trimHistory?.(chat, type);
 };
 
 // Disabling the extension package must not overwrite any per-chat ON/OFF choice.

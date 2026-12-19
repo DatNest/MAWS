@@ -34,7 +34,7 @@ const panelEnv={
  esc:value=>String(value??''),
  rpDateFormat:date=>date||'Дата неизвестна',
  MAWS_BUILD:'2.4.5', pill:()=>'', sceneTab:()=>'<section id="expanded-test"></section>',
- developerPanel:()=>'',unreadFor:()=>({}), console
+ developerPanel:()=>'',unreadFor:()=>({}),panelTabs:()=>[['scene','Сцена'],['people','Персонажи'],['quests','Задания']], console
 };
 vm.runInNewContext(engine.slice(panelStart,panelEnd)+'\nthis.makePanel=panelHtml;',panelEnv);
 const view={scene:{dateISO:'2026-11-25',time:'12:00',place:'Метрополис'}};
