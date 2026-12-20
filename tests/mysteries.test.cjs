@@ -301,8 +301,23 @@ for (let i = 0; i < 28; i++) { g.s.serial++; g.s.ledger.push({ kind: 'mysterySta
 assert.equal((JSON.stringify(A.storyContext(look(g))).match(/Дело номер/g) || []).length, 7);
 
 // Too many breakthroughs: the one that reveals the truth is kept.
-const long = A.normalizeMysteryPlan({ title: 'Т', truth: 'П', breakthroughs: Array.from({ length: 9 }, (_, i) => ({ title: 'Ш' + i, reveal: 'Р' + i })) }, { mode: 'ai' });
-assert.equal(long.steps.length, 6); assert.equal(long.steps.at(-1).reveal, 'Р8'); assert.equal(long.steps.at(-1).final, true);
+const long = A.normalizeMysteryPlan({ title: 'Т', truth: 'П', breakthroughs: Array.from({ length: 20 }, (_, i) => ({ title: 'Ш' + i, reveal: 'Р' + i })) }, { mode: 'ai' });
+assert.equal(long.steps.length, 16); assert.equal(long.steps.at(-1).reveal, 'Р19'); assert.equal(long.steps.at(-1).final, true);
+
+// The scale of the story decides how many breakthroughs there are: nothing in the request or the parser fixes the number.
+for (const n of [1, 2, 7, 12]) {
+  const sized = A.normalizeMysteryPlan({ title: 'Т', truth: 'П', scale: 'Большая', breakthroughs: Array.from({ length: n }, (_, i) => ({ reveal: 'Р' + i })) }, { mode: 'ai' });
+  assert.deepEqual([sized.steps.length, sized.steps.filter(x => x.final).length, sized.steps.at(-1).final], [n, 1, true]);
+}
+for (const mode of ['ai', 'own']) {
+  const request = A.mysteryPlanPrompt(look(game()), { wish: '', steps: 'Семь прорывов', truth: 'Р', mode }, [], []);
+  assert.doesNotMatch(request, /two to four/); assert.match(request, /at most 12/); assert.match(request, /"scale"/); assert.match(request, /Семь прорывов/);
+}
+assert.match(A.mysteryPlanPrompt(look(game()), { mode: 'open' }, [], []), /exactly one breakthrough/);
+assert.doesNotMatch(A.mysteryPlanPrompt(look(game()), { mode: 'open' }, [], []), /"scale"|at most 12/);
+// A long plan does not swell every request.
+const share = n => { const x = game({ steps: Array.from({ length: n }, (_, i) => ({ id: 'b' + (i + 1), title: 'Ш' + i, reveal: 'слово '.repeat(150) + i })) }); return A.mysteryPrompt(look(x)).length; };
+assert.ok(share(16) - share(7) < 400, 'sixteen: ' + share(16) + ', seven: ' + share(7));
 
 // Long texts come through whole: from the model, through saving, into the request.
 const words = (start, n) => start + ' ' + Array.from({ length: n }, (_, i) => 'слово' + i).join(' ') + ' конец.';
@@ -341,14 +356,19 @@ assert.equal(A.replyCutOff(whole), false); assert.equal(A.replyCutOff('Нет п
 
 // A cut-off reply is asked for once more with a larger limit, and only once.
 (async () => {
-  const ask = async (replies, alive = () => true) => {
+  const ask = async (replies, alive = () => true, ...room) => {
     const budgets = [], status = {};
-    const reply = await A.plannerReply(async (_text, budget) => { budgets.push(budget); const next = replies.shift(); if (next instanceof Error) throw next; return next; }, 'память', alive, status, 'mystery');
+    const reply = await A.plannerReply(async (_text, budget) => { budgets.push(budget); const next = replies.shift(); if (next instanceof Error) throw next; return next; }, 'память', alive, status, 'mystery', ...room);
     return { raw: reply.raw, budgets, status: status.textContent || '' };
   };
   const half = whole.slice(0, 900);
   let got = await ask([whole]); assert.deepEqual(got.budgets, [4000]); assert.equal(got.raw, whole);
   got = await ask([half, whole]); assert.deepEqual(got.budgets, [4000, 8000]); assert.equal(got.raw, whole); assert.match(got.status, /оборвался/);
+  got = await ask([half, whole], undefined, 8000); assert.deepEqual(got.budgets, [8000, 16000]);
+  const empty = Object.assign(Error('пусто'), { code: 'MAWS_EMPTY_REPLY', limitReached: true });
+  got = await ask([empty, whole], undefined, 8000); assert.deepEqual(got.budgets, [8000, 16000]);
+  got = await ask([empty, whole]); assert.deepEqual(got.budgets, [4000, 8000]);
+  got = await ask([half, whole], undefined, 6500, 12000); assert.deepEqual(got.budgets, [6500, 12000]);
   got = await ask([half, half]); assert.equal(got.budgets.length, 2); assert.throws(() => A.planningReply(got.raw, 'mystery'), /оборвался/);
   got = await ask([half, Error('limit is too large')]); assert.equal(got.raw, half);
   // A whole plan after an unfinished draft in the model's thoughts is not asked for twice.

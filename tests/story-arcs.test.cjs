@@ -189,4 +189,33 @@ assert.equal(quest(g).arcs[0].status, 'open');
 manual('e1', true, 6);
 assert.equal(plain(A.arcJournal(quest(g)))[0].ending.title, 'Первая: мир');
 
+// The scale of a story decides how many goals, endings and arcs it has.
+const many = (n, name) => Array.from({ length: n }, (_, i) => ({ title: name + ' ' + (i + 1), complete_when: name + ' ' + (i + 1) + ' сыграно', playerHint: 'Подсказка', directorPrompt: 'Ход' }));
+const sized = (goals, endings, arcs = 1) => plain(A.normalizeGeneratedPlan({ arcs: Array.from({ length: arcs }, (_, i) => ({ title: 'Арка ' + (i + 1), goals: many(goals, 'Цель'), endings: many(endings, 'Итог') })) }));
+for (const [goals, endings] of [[1, 1], [4, 2], [12, 5], [16, 8]]) assert.equal(sized(goals, endings)[0].goals.length, goals + endings);
+assert.equal(sized(40, 20)[0].goals.length, A.MAX_ARC_GOALS);
+assert.equal(sized(40, 20)[0].goals.filter(x => x.required).length, 8, 'endings are not pushed out by goals');
+assert.equal(sized(2, 1, 30).length, 10);
+assert.doesNotThrow(() => A.validateQuestArcPlan(sized(40, 20, 30)), 'the largest generated story can be edited and saved');
+for (const id of ['planning.main', 'planning.next', 'planning.side']) { assert.match(A.PROMPT_FIELDS[id].value, /scale/); assert.doesNotMatch(A.PROMPT_FIELDS[id].value, /Give (?:3–5|2–3)/); }
+assert.match(A.mainPlanPrompt(look(g), '', [], []), /at most 16 goals and 8 endings/);
+assert.match(A.sidePlanPrompt(look(g), {}, []), /as many arcs, goals and endings/);
+
+// A large side story is played arc by arc and ends after its last one.
+g = game({ ...story(sized(2, 2, 3), {}), type: 'side' });
+assert.equal(quest(g).arcs.filter(x => x.status === 'open').length >= 1, true);
+for (const n of [1, 2, 3]) {
+  assert.equal(quest(g).status, 'active'); assert.equal(quest(g).activeArcId, 'a' + n);
+  q = play(g, 'Лея нашла новый след номер ' + n + '.', 'a' + n + ':g1', 'a' + n + ':g2');
+  q = play(g, 'Эта часть истории закончилась, номер ' + n + '.', 'a' + n + ':e2');
+}
+assert.equal(q.status, 'completed');
+
+// As many side stories as the player's own prompt asks for.
+const choices = n => ({ choices: many(n, 'История').map(x => ({ title: x.title, short: x.complete_when })) });
+assert.equal(A.validateSideChoices(choices(3)).length, 3);
+assert.equal(A.validateSideChoices(choices(6)).length, 6);
+assert.equal(A.validateSideChoices(choices(20)).length, 8);
+assert.equal(A.validateSideChoices(choices(6), 3).length, 3);
+
 console.log('PASS: the next arc grows from the ending that was played, old stories keep their arcs');
