@@ -81,12 +81,12 @@ const thought = payload => { const [tag] = A.parsedTags('⟦MAWS_THOUGHT:LEYA|SC
 assert.deepEqual(thought('(；￣ω￣)|Опять я крайний, ну конечно.'), ['(；￣ω￣)', 'Опять я крайний, ну конечно.']);
 assert.deepEqual(thought('Опять я крайний, ну конечно.|(¬_¬)'), ['(¬_¬)', 'Опять я крайний, ну конечно.']);
 assert.deepEqual(thought('Опять я крайний, ну конечно.'), ['', 'Опять я крайний, ну конечно.']);
-assert.deepEqual(thought('каомодзи|Опять я крайний, ну конечно.'), ['', 'Опять я крайний, ну конечно.']);
+for (const word of ['каомодзи', 'kaomoji']) assert.deepEqual(thought(word + '|Опять я крайний, ну конечно.'), ['', 'Опять я крайний, ну конечно.']);
 assert.deepEqual(thought('Сказать ему|или нет, вот вопрос.'), ['', 'Сказать ему|или нет, вот вопрос.']);
 assert.equal(thought('(¬_¬)|ну'), undefined, 'a thought without text is not shown');
 for (const face of ['(╥﹏╥)', '¯\\_(ツ)_/¯', '(>_<)', '(UwU)', 'ʕ•ᴥ•ʔ', '(；´Д｀)', '٩(◕‿◕)۶', '(｡•́︿•̀｡)', '(>д<)']) assert.ok(A.isKaomoji(face), face);
 for (const text of ['', 'х', 'грусть', 'радость!', 'Ну и ладно (¬_¬)', '12:40', 'ок.', 'sadness', 'Да…']) assert.ok(!A.isKaomoji(text), text);
-assert.match(A.PROMPT_FIELDS['scene.thoughts'].value, /MAWS_THOUGHT:ID\|SCENE\|каомодзи\|мысль/);
+assert.match(A.PROMPT_FIELDS['scene.thoughts'].value, /MAWS_THOUGHT:ID\|SCENE\|kaomoji\|thought/);
 
 // Avatar frame: the picture always covers the box and never leaves it.
 const box = { w: 172, h: 208 };

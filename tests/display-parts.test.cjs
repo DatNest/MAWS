@@ -55,13 +55,13 @@ assert.ok(!A.stripUntracked('Да. [MAWS_MEM:факт]', without('memory')).incl
 const custom = without('attendance');
 custom.promptOverrides = { 'service.sceneScan': 'Мой текст про присутствующих.' };
 assert.equal(A.trackedPrompt(custom, 'service.sceneScan'), 'Мой текст про присутствующих.');
-assert.ok(A.promptValue(A.defaultState(), 'scene.core').includes('Продвигай только активное задание.'), 'the default phrase must still exist');
-assert.ok(!A.trackedPrompt(without('quests'), 'scene.core').includes('активное задание'));
+assert.ok(A.promptValue(A.defaultState(), 'scene.core').includes('Advance only the active quest.'), 'the default phrase must still exist');
+assert.ok(!A.trackedPrompt(without('quests'), 'scene.core').includes('active quest'));
 
 // The scene scan neither asks for switched-off parts nor accepts them.
 const view = { identity: {}, people: [{ id: 'LEA', name: 'Лея', met: true, score: 4 }], npcs: [], world: { investigation: [{ topic: 'Маяк', type: 'clue', text: 'Сажа' }] } };
 const scan = s => A.sceneScanInstruction(s, view, { place: 'Маяк', present: ['Лея'], summary: 'Тихо' }, { place: 'Маяк' }, []);
-const fields = { relations: ['social_changes', 'score'], npcs: ['new_npcs'], attendance: ['present'], summary: ['summary'], investigation: ['investigation', 'Сажа'] };
+const fields = { relations: ['social_changes', '"score"'], npcs: ['new_npcs'], attendance: ['present'], summary: ['summary'], investigation: ['investigation', 'Сажа'] };
 for (const [key, words] of Object.entries(fields)) for (const word of words) {
   assert.ok(scan(A.defaultState()).includes(word), word);
   assert.ok(!scan(without(key)).includes(word), key + ' still asks for ' + word);

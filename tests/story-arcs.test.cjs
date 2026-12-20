@@ -53,7 +53,7 @@ assert.equal(A.progress(q), 100);
 assert.equal(look(g).completions.length, 0, 'no celebration between arcs');
 assert.equal(A.questGoalChecks(look(g)).length, 0, 'nothing is asked about a finished arc');
 const rest = A.currentFocusPrompt(look(g), g.chat);
-assert.match(rest, /между арками/);
+assert.match(rest, /is between arcs/);
 assert.match(rest, /Первая: мир/);
 
 // What the next request is told: the real outcome, the quotes, the branches that did not happen.
@@ -64,11 +64,11 @@ assert.equal(journal[0].ending.quote, 'Лея помирилась с госте
 assert.deepEqual(journal[0].played, [{ title: 'Первая: шаг', quote: 'Вдвоём они починили фонарь.' }]);
 assert.deepEqual(journal[0].not_happened, ['Первая: ссора']);
 const ask = A.nextArcPrompt(look(g), ID, journal, 'спокойный день', [{ text: 'лорбук' }], [{ post: 3, text: 'последний пост' }]);
-for (const part of ['Маяк', 'Первая: мир', 'Вдвоём они починили фонарь.', 'спокойный день', 'лорбук', 'последний пост', 'ровно одну арку']) assert.ok(ask.includes(part), part);
-assert.ok(!ask.includes('финальная арка'));
-assert.ok(A.nextArcPrompt(look(g), ID, journal, '', [], [], true).includes('финальная арка'));
-assert.ok(ask.lastIndexOf('\nПоследние посты: ') > 0, 'the posts stay last, so a small context trims them and nothing else');
-assert.ok(A.mainPlanPrompt(look(g), '', [], []).includes('ровно одну арку'));
+for (const part of ['Маяк', 'Первая: мир', 'Вдвоём они починили фонарь.', 'спокойный день', 'лорбук', 'последний пост', 'exactly one arc']) assert.ok(ask.includes(part), part);
+assert.ok(!ask.includes('final arc'));
+assert.ok(A.nextArcPrompt(look(g), ID, journal, '', [], [], true).includes('final arc'));
+assert.ok(ask.lastIndexOf('\nRecent posts: ') > 0, 'the posts stay last, so a small context trims them and nothing else');
+assert.ok(A.mainPlanPrompt(look(g), '', [], []).includes('exactly one arc'));
 
 // The next arc continues this very ending.
 const generated = title => plain(A.normalizeGeneratedPlan({ title, arcs: [{ title, goals: [{ title: title + ': шаг', complete_when: 'шаг сыгран' }], endings: [{ title: title + ': итог', complete_when: 'итог сыгран' }] }] }))[0];

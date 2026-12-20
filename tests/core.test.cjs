@@ -39,7 +39,7 @@ const scene = A.project(chat,state,1);
 assert.ok(scene);
 assert.equal(scene.scene.place,'Кухня');
 const instr = A.currentFocusPrompt(scene,chat);
-assert.ok(instr.includes('ВЕДЕНИЕ СЦЕНЫ'));
+assert.ok(instr.includes('SCENE DIRECTION'));
 assert.ok(instr.includes('Кухня'));
 assert.ok(!instr.includes('MAWS Universal — универсальный ролевой движок — Light (1).json'));
 const baseState = A.defaultState();

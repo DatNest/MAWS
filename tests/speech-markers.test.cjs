@@ -93,12 +93,12 @@ assert.equal(A.speechFormat({ ...own, sample: 'сломан' }, []).id, 'dash');
 // What the model receives. The marker stands again after the author's words.
 const ask = (speech, list = named, chat = []) => A.speechPrompt({ promptOverrides: {}, speech: A.normalizeSpeech(speech), speakerStyles: list }, chat);
 const text = ask({});
-assert.ok(text.includes('— [МАРКЕР] **Диалог,** — текст. — [МАРКЕР] **Снова диалог!**'));
+assert.ok(text.includes('— [MARKER] **Dialogue,** — narration. — [MARKER] **More dialogue!**'));
 assert.ok(text.includes('[LEYA] — Лея; [ONISIM] — Онисим.'));
-assert.match(text, /ставь маркер снова/);
-assert.ok(ask({ format: 'angle' }).includes('[МАРКЕР] «Диалог», — текст. [МАРКЕР] «Снова диалог!»'));
+assert.match(text, /put the marker again/);
+assert.ok(ask({ format: 'angle' }).includes('[MARKER] «Dialogue», — narration. [MARKER] «More dialogue!»'));
 const single = ask({ mode: 'one' });
-assert.ok(single.includes('— [NPC] **Диалог,** — текст. — [NPC] **Снова диалог!**') && !single.includes('LEYA'));
+assert.ok(single.includes('— [NPC] **Dialogue,** — narration. — [NPC] **More dialogue!**') && !single.includes('LEYA'));
 assert.equal(A.speechPrompt({ promptOverrides: { 'scene.speech': '' }, speakerStyles: named }, []), '', 'an emptied prompt sends nothing');
 const long = ask({}, crowd, [bot('[P88] **Я.**')]);
 assert.ok(long.includes('[P88]') && (long.match(/\] — P/g) || []).length === 40, 'a long list is cut, the recent speakers stay');

@@ -27,7 +27,7 @@ const c={
 };
 const state={...A.defaultState(),auditorProfileId:'selected',requestOverrides:{'scene-scan':{outputTokens:1200,temperature:0,topP:0.5,inputTokens:0}}};
 (async()=>{
- assert.equal(Object.keys(A.MAWS_REQUESTS).length,9);
+ assert.equal(Object.keys(A.MAWS_REQUESTS).length,10);
  assert.deepEqual(plain(A.defaultState().requestOverrides),{});
  let r=A.mawsResolveRequestSettings(c,state,'scene-scan',6500);
  assert.equal(r.outputTokens,1200);assert.equal(r.inputTokens,0);
@@ -43,9 +43,9 @@ const state={...A.defaultState(),auditorProfileId:'selected',requestOverrides:{'
  const tc={...c,CONNECT_API_MAP:{chat:{selected:'textgenerationwebui'}},getPresetManager:()=>({getCompletionPresetByName:()=>({genamt:100,max_length:1000,temp:0.3,top_p:0.9})})};
  r=A.mawsResolveRequestSettings(tc,state,'summary',6500);
  assert.equal(r.outputTokens,100);assert.equal(r.inputTokens,900);assert.equal(r.payload.temperature,0.3);
- const recent='rules\nПоследние посты: '+JSON.stringify([{text:'a'.repeat(200)},{text:'b'}]);
+ const recent='rules\nRecent posts: '+JSON.stringify([{text:'a'.repeat(200)},{text:'b'}]);
  const fitted=await A.mawsFitRequestInput(c,'system',recent,{inputTokens:100},'main-plan');
- assert.equal(fitted,'rules\nПоследние посты: [{"text":"b"}]');
+ assert.equal(fitted,'rules\nRecent posts: [{"text":"b"}]');
  await assert.rejects(A.mawsFitRequestInput(c,'system','x'.repeat(200),{inputTokens:50},'summary'),e=>e.code==='MAWS_INPUT_LIMIT');
  await assert.rejects(A.mawsFitRequestInput(c,'system','x',{noInputBudget:true,inputTokens:0},'audit'),/не оставляет места/);
  assert.equal(tokenCalls,3);
