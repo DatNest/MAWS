@@ -1630,7 +1630,7 @@ to{opacity:1;transform:none}
 .mw-avatar-stage { position: relative; display: grid; flex: none; place-items: center; width: 172px; height: 208px; overflow: hidden; border-radius: 12px; outline: 1px solid var(--maws-color-16, #d8bc87); background: var(--maws-color-520, #425a6b); cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .mw-avatar-stage:active { cursor: grabbing; }
 .mw-avatar-stage:focus-visible { outline: 3px solid var(--maws-color-16, #d8bc87); outline-offset: 2px; }
-.mw-avatar-stage img { display: block; width: 100%; height: 100%; max-width: none; margin: 0; object-fit: cover; pointer-events: none; }
+.mw-avatar-stage canvas { display: block; width: 100%; height: 100%; max-width: none; margin: 0; object-fit: cover; pointer-events: none; }
 .mw-avatar-stage [hidden] { display: none; }
 .mw-avatar-blank { color: var(--maws-color-522, #f1dfbf); font: 700 56px/1 Georgia, serif; }
 .mw-avatar-tools { display: flex; flex: 1 1 0; flex-direction: column; align-items: stretch; gap: 14px; min-width: 0; }

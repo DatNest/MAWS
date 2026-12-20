@@ -1227,7 +1227,7 @@ function withHiddenFacts(arcs,def){
 // differently, the arc steps aside and another one can be written for the new outcome.
 const MAX_SERIAL_ARCS=40;
 function arcChainFields(arc){
- return {...(/^[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$/.test(arc?.after||'')?{after:arc.after}:{}),...(arc?.final===true?{final:true}:{}),...(Number.isInteger(arc?.since)?{since:arc.since}:{}),...(typeof arc?.short==='string'&&arc.short.trim()?{short:arc.short.trim().slice(0,600)}:{})};
+ return {...(/^[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$/.test(arc?.after||'')?{after:arc.after}:{}),...(arc?.final===true?{final:true}:{}),...(Number.isInteger(arc?.since)?{since:arc.since}:{}),...(typeof arc?.short==='string'&&arc.short.trim()?{short:arc.short.trim().slice(0,3000)}:{})};
 }
 function nextSerialArc(spec,arc,goals){
  const reached=new Set(goals.filter(g=>g.status==='done').map(g=>arc.id+'__'+g.id));
@@ -2020,10 +2020,13 @@ function bindDisplaySetup(root,scope){
 function bindPopupViewport(){
  const viewport=host.visualViewport;
  if(!viewport)return ()=>{};
- const root=doc.documentElement.style;
+ // On the root these values would be inherited by every post: a phone moves the viewport
+ // at almost every key, and each move restyled the whole chat.
+ const style=doc.createElement('style');style.id='maws-popup-view';doc.head.appendChild(style);
  const fields={top:'offsetTop',left:'offsetLeft',width:'width',height:'height'};
  const sync=()=>{
-  for(const [name,field] of Object.entries(fields))root.setProperty('--mw-view-'+name,viewport[field]+'px');
+  const css='.mw-popup{'+Object.entries(fields).map(([name,field])=>'--mw-view-'+name+':'+viewport[field]+'px').join(';')+'}';
+  if(style.textContent!==css)style.textContent=css;
  };
  viewport.addEventListener('resize',sync);
  viewport.addEventListener('scroll',sync);
@@ -2033,7 +2036,7 @@ function bindPopupViewport(){
   viewport.removeEventListener('resize',sync);
   viewport.removeEventListener('scroll',sync);
   host.removeEventListener('resize',sync);
-  for(const name of Object.keys(fields))root.removeProperty('--mw-view-'+name);
+  style.remove();
  };
 }
 
@@ -2203,8 +2206,14 @@ function investigationPrompt(v,chat){
 const MYSTERY_ID=/^MYS_[0-9A-Z]{1,40}$/,MYSTERY_REVEAL='reveal';
 const MAX_MYSTERIES=40,MAX_MYSTERY_STEPS=16,MAX_MYSTERY_CLUES=6,MAX_MYSTERY_NOTES=40,MYSTERIES_IN_FULL=3;
 const MYSTERY_STATUSES=['active','paused','solved','dropped'];
+// The limits only keep a broken reply from filling the chat file: a real text is never near them.
+const MYSTERY_LIMITS={title:160,hook:2000,truth:12000,avoid:4000,step:240,question:800,reveal:5000,when:3000,clue:400,hint:1000,how:3000,note:3000};
 function mysteryText(value,limit=240){
- return typeof value==='string'||typeof value==='number'?String(value).replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim().slice(0,limit):'';
+ const text=typeof value==='string'||typeof value==='number'?String(value).replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim():'';
+ if(text.length<=limit)return text;
+ // Never in the middle of a word. The start stays verbatim: quotes are looked up in the chat.
+ const cut=text.slice(0,limit),space=text[limit]===' '?limit:cut.lastIndexOf(' ');
+ return cut.slice(0,space>limit/2?space:limit).trimEnd();
 }
 function mysteryTopics(value){
  const seen=new Set(),list=Array.isArray(value)?value:typeof value==='string'?value.split(/[,;\n]/):[];
@@ -2213,7 +2222,7 @@ function mysteryTopics(value){
 // Marks in the chat refer to these IDs, so a number is never given twice within a mystery.
 function normalizeMystery(raw,id){
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||!MYSTERY_ID.test(id))return null;
- const title=mysteryText(raw.title,90);if(!title)return null;
+ const L=MYSTERY_LIMITS,title=mysteryText(raw.title,L.title);if(!title)return null;
  const source=(Array.isArray(raw.steps)?raw.steps:[]).filter(x=>x&&typeof x==='object').slice(0,MAX_MYSTERY_STEPS);
  const clues=source.map(step=>(Array.isArray(step.clues)?step.clues:[]).filter(x=>x&&typeof x==='object').slice(0,MAX_MYSTERY_CLUES));
  const number=(x,prefix)=>typeof x?.id==='string'&&x.id[0]===prefix&&/^[1-9][0-9]{0,4}$/.test(x.id.slice(1))?Number(x.id.slice(1)):0;
@@ -2222,19 +2231,19 @@ function normalizeMystery(raw,id){
  for(const clue of clues.flat())seq=Math.max(seq,number(clue,'c'));
  const taken=new Set(),idOf=(x,prefix)=>{const n=number(x,prefix);if(n&&!taken.has(prefix+n)){taken.add(prefix+n);return prefix+n;}return prefix+(++seq);};
  const steps=source.map((step,i)=>{
-  const name=mysteryText(step.title,120),reveal=mysteryText(step.reveal,400)||name;
+  const name=mysteryText(step.title,L.step),reveal=mysteryText(step.reveal,L.reveal)||name;
   if(!reveal)return null;
   const sid=idOf(step,'b');
-  return {id:sid,title:name||reveal.slice(0,120),question:mysteryText(step.question,200),reveal,
-   complete_when:mysteryText(step.complete_when,320)||reveal,
+  return {id:sid,title:name||mysteryText(reveal,120),question:mysteryText(step.question,L.question),reveal,
+   complete_when:mysteryText(step.complete_when,L.when)||reveal,
    clues:clues[i].map(clue=>{
-    const what=mysteryText(clue.title,160)||mysteryText(clue.complete_when,160);
-    return what?{id:idOf(clue,'c'),title:what,playerHint:mysteryText(clue.playerHint,200),directorPrompt:mysteryText(clue.directorPrompt,260),complete_when:mysteryText(clue.complete_when,260)||what}:null;
+    const what=mysteryText(clue.title,L.clue)||mysteryText(clue.complete_when,L.clue);
+    return what?{id:idOf(clue,'c'),title:what,playerHint:mysteryText(clue.playerHint,L.hint),directorPrompt:mysteryText(clue.directorPrompt,L.how),complete_when:mysteryText(clue.complete_when,L.when)||what}:null;
    }).filter(Boolean),
    ...(step.final===true?{final:true}:{})};
  }).filter(Boolean);
  steps.forEach((step,i)=>{if(i<steps.length-1)delete step.final;});
- return {id,title,hook:mysteryText(raw.hook,400),truth:mysteryText(raw.truth,1200),avoid:mysteryText(raw.avoid,600),topics:mysteryTopics(raw.topics),
+ return {id,title,hook:mysteryText(raw.hook,L.hook),truth:mysteryText(raw.truth,L.truth),avoid:mysteryText(raw.avoid,L.avoid),topics:mysteryTopics(raw.topics),
   steps,seq,since:Number.isInteger(raw.since)?raw.since:-1,createdAt:mysteryText(raw.createdAt,40),...(raw.shown===true?{shown:true}:{})};
 }
 function normalizeMysteries(raw){
@@ -2250,9 +2259,10 @@ function mysteryStateFrom(raw){
  if(Array.isArray(raw?.hidden))state.hidden=raw.hidden.filter(x=>typeof x==='string').slice(-80);
  return state;
 }
-const mysteryNoteId=entry=>'n'+hash(entry.type+'|'+investigationKey(mysteryText(entry.text,400)));
+// The ID is taken from the first 400 characters, as before: notes the player has hidden stay hidden.
+const mysteryNoteId=entry=>'n'+hash(entry.type+'|'+investigationKey(mysteryText(entry.text,Infinity).slice(0,400)));
 function addMysteryNote(state,entry){
- const text=mysteryText(entry?.text,400);
+ const text=mysteryText(entry?.text,MYSTERY_LIMITS.note);
  if(!text||!Object.hasOwn(INVESTIGATION_TYPES,entry.type))return;
  const id=mysteryNoteId(entry);
  if(state.hidden.includes(id)||state.notes.some(x=>x.id===id))return;
@@ -2342,7 +2352,7 @@ function mysteryContext(v){
 }
 // The whole plan, for the model only.
 function mysteryBrief(def,state){
- const step=mysteryStep(def,state),later=def.steps.filter(x=>x!==step&&!state.marks[x.id]).map(x=>x.reveal);
+ const step=mysteryStep(def,state),later=def.steps.filter(x=>x!==step&&!state.marks[x.id]).map(x=>x.reveal.length>400?mysteryText(x.reveal,400)+'…':x.reveal);
  return {title:def.title,question:def.hook,...(def.truth?{truth:def.truth}:{}),...(def.avoid?{avoid:def.avoid}:{}),known:mysteryFacts(def,state),
   ...(step?{breakthrough:{reveal:step.reveal,when:step.complete_when,...(step.final?{final:true}:{})},
    clues:step.clues.filter(x=>!state.marks[x.id]).map(x=>({what:x.title,...(x.directorPrompt?{how:x.directorPrompt}:{})}))}:{}),
@@ -2539,12 +2549,36 @@ function sidePlanPrompt(v,story,posts,mystery=null,cast=[],memory=''){
 function planningText(...values){
  return values.find(value=>typeof value==='string'&&value.trim())?.trim()||'';
 }
+// The outer brace never closes: whatever can be read is only a piece of the plan.
+function replyCutOff(raw){
+ const text=String(raw||''),start=text.search(/\{\s*"/);if(start<0)return false;
+ let depth=0,quoted=false;
+ for(let i=start;i<text.length;i++){
+  const ch=text[i];
+  if(quoted){if(ch==='\\')i++;else if(ch==='"')quoted=false;continue;}
+  if(ch==='"')quoted=true;else if(ch==='{'||ch==='[')depth++;else if((ch==='}'||ch===']')&&--depth===0)return false;
+ }
+ // An unescaped quote inside a text also breaks the count, but such a reply has its end.
+ return !(quoted&&/[}\]]\s*(?:\x60{3})?\s*$/.test(text));
+}
+// Half a plan is of no use. One more try with twice the room; if it fails, the first reply is shown.
+// A draft in the model's thoughts may be left open too: only a reply that cannot be read is asked again.
+async function wholeReply(ask,kind,budget,pending,note){
+ const raw=await ask(budget);
+ if(!pending()||!replyCutOff(raw))return raw;
+ try{planningReply(raw,kind);return raw;}catch(_e){}
+ note?.();
+ try{return await ask(budget*2);}catch(_e){return raw;}
+}
 function planningReply(raw,kind){
  const data=jsonObjectFromModel(raw);
  const usable=value=>value&&typeof value==='object'&&(kind==='mystery'?value.breakthroughs||value.steps||value.breakthrough||value.reveal:kind==='choices'?(Array.isArray(value)||Array.isArray(value.choices)):
   Array.isArray(value)?value.some(arc=>Array.isArray(arc?.goals)):value.arcs||value.arc||Array.isArray(value.goals));
  const candidates=[data,...['story','quest','plan','result','data','mystery'].map(key=>data?.[key])];
  const result=candidates.find(usable);
+ // A piece of a cut-off plan may look like a small plan of its own. A whole one has its outer list.
+ const whole=result&&(Array.isArray(result)||(kind==='mystery'?['breakthroughs','steps','breakthrough']:['arcs','arc','choices']).some(key=>result[key]));
+ if(!whole&&replyCutOff(raw))throw Error('Ответ модели оборвался на середине. Попробуй ещё раз или увеличь лимит ответа: Настройки → Лимиты запросов.');
  if(!result)throw Error(kind==='mystery'?'В ответе нет тайны с прорывами. Попробуй ещё раз.':kind==='choices'?'В ответе нет списка побочных историй.':'В ответе нет плана с игровыми целями. Попробуй предложить арку снова.');
  return result;
 }
@@ -2729,7 +2763,7 @@ function mysteryCard(id,v,latest,openByDefault){
  ${live&&reached?`<button type="button" class="mw-mys-quiet" data-action="mysteryMark" data-quest="${esc(id)}" data-key="${esc(selected.id)}" data-state="${mark?'open':'done'}">${mark?'Отменить прорыв':'Прорыв уже случился'}</button>`:''}</section>`:'';
  const writing=ui.mysteryNote===id&&latest;
  const notes=state.notes.length||latest&&!['solved','dropped'].includes(state.status)?`<section class="mw-mys-notes"><div class="mw-mys-notes-head"><strong>Что известно</strong>${latest&&!writing?`<button type="button" data-action="mysteryNote" data-quest="${esc(id)}" aria-label="Записать свою догадку">${mwIcon('plus')}<span>Записать</span></button>`:''}</div>
- ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" maxlength="400" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
+ ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" maxlength="${MYSTERY_LIMITS.note}" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
  ${state.notes.length?`<ul>${state.notes.slice().reverse().map(x=>`<li class="mw-mys-${x.type}"><span><b>${INVESTIGATION_TYPES[x.type]}</b> ${esc(x.text)}${x.knownBy.length?`<small>Знают: ${esc(x.knownBy.join(', '))}</small>`:''}</span>${latest?`<button type="button" data-action="mysteryNoteDrop" data-quest="${esc(id)}" data-note="${esc(x.id)}" aria-label="Убрать запись" title="Убрать запись">×</button>`:''}</li>`).join('')}</ul>`:writing?'':'<p>Находки и догадки из постов появятся здесь сами.</p>'}</section>`:'';
  const button=(action,label,main='')=>`<button type="button" class="${main}" data-action="${action}" data-quest="${esc(id)}">${label}</button>`;
  const actions=!latest?'':state.status==='active'?`${info.waiting?button('mysteryNext',def.steps.length?'Придумать следующий прорыв':'Придумать прорыв','mw-mys-main'):tracks(v,'quests')?button('mysteryQuest','Задание по этой тайне','mw-mys-main'):''}${button('mysteryEdit','Изменить')}${button('mysteryPause','Отложить')}${button('mysteryClose','Закрыть тайну')}`
@@ -2818,7 +2852,7 @@ function openMysteryPlanner(id=null,typed=null){
   try{
    const memory=await readPlanSources(ctx());if(!pending())return;
    const now=ctx(),v=getView(now),state=read(now),{posts,cast}=memory;
-   const reply=await plannerReply((text,budget)=>mawsServiceRequest(now,state,def?nextBreakthroughPrompt(v,id,wanted,text,posts,cast):mysteryPlanPrompt(v,wanted,text,posts,cast),budget,'mystery-plan'),memory.text,pending,status);
+   const reply=await plannerReply((text,budget)=>mawsServiceRequest(now,state,def?nextBreakthroughPrompt(v,id,wanted,text,posts,cast):mysteryPlanPrompt(v,wanted,text,posts,cast),budget,'mystery-plan'),memory.text,pending,status,'mystery');
    if(!reply||!pending())return;
    raw=reply.raw;
    const data=planningReply(raw,'mystery');
@@ -2857,8 +2891,10 @@ function recentMemory(memory,limit=16000){
  const cut=memory.slice(-limit),start=cut.indexOf('\n### ');return start<0?cut:cut.slice(start+1);
 }
 // An empty reply usually means that the context or the budget was too large: one more try.
-async function plannerReply(ask,memory,pending,status){
- try{return {raw:await ask(memory,4000),shortened:false};}
+async function plannerReply(ask,memory,pending,status,kind){
+ try{
+  return {raw:await wholeReply(budget=>ask(memory,budget),kind,4000,pending,()=>{status.textContent='Ответ модели оборвался на середине. Прошу ещё раз…';}),shortened:false};
+ }
  catch(err){
   if(!pending()||err.code!=='MAWS_EMPTY_REPLY')throw err;
   const recent=recentMemory(memory),shortened=recent!==memory;
@@ -2874,15 +2910,15 @@ function openMysteryEditor(id=null,draft=null){
  const c=ctx(),scope=currentScope(c),saved=id?getView(c).mysteryDefs[id]:null;
  if(id&&!saved)return;
  let def=copyPlain(draft||saved||{title:'',hook:'',truth:'',avoid:'',topics:[],steps:[]});
- const marks=id?getView(c).mysteries[id].marks:{},spoilers=!!(draft||saved);
+ const L=MYSTERY_LIMITS,marks=id?getView(c).mysteries[id].marks:{},spoilers=!!(draft||saved);
  const root=openWorkflow(saved?'Изменить тайну':'Своя тайна','<form data-mystery-editor></form>'),form=root.querySelector('form');
  const field=(name,label,value,rows=0,limit=400,hint='')=>`<label>${label}${rows?`<textarea data-field="${name}" rows="${rows}" maxlength="${limit}" placeholder="${esc(hint)}">${esc(value||'')}</textarea>`:`<input data-field="${name}" maxlength="${limit}" value="${esc(value||'')}" placeholder="${esc(hint)}">`}</label>`;
- const clueHtml=(clue,i)=>`<li data-clue="${esc(clue.id||'')}"><div class="mw-mys-edit-head"><b>Улика ${i+1}${marks[clue.id]?' · найдена':''}</b><button type="button" data-drop-clue aria-label="Убрать улику ${i+1}">Убрать</button></div>${field('title','Что это',clue.title,0,160,'Например: мокрый плащ у печи')}${field('playerHint','Подсказка для игрока',clue.playerHint,0,200,'Где искать, без спойлеров')}<details><summary>Для модели</summary>${field('directorPrompt','Как она может попасть в сцену',clue.directorPrompt,2,260)}${field('complete_when','Когда считать найденной',clue.complete_when,2,260)}</details></li>`;
- const stepHtml=(step,i)=>`<li class="mw-mys-edit-step" data-step="${esc(step.id||'')}"><div class="mw-mys-edit-head"><strong>Прорыв ${i+1}${marks[step.id]?' · случился':''}</strong><button type="button" data-drop-step aria-label="Убрать прорыв ${i+1}">Убрать</button></div>${field('title','Название',step.title,0,120)}${field('question','Вопрос, который видно до прорыва',step.question,0,200,'Например: кто был наверху в ту ночь?')}${field('reveal','Что станет известно',step.reveal,2,400)}<details><summary>Для модели</summary>${field('complete_when','Когда считать, что это узнали',step.complete_when,2,320)}</details><ol class="mw-mys-edit-clues">${step.clues.map(clueHtml).join('')}</ol>${step.clues.length<MAX_MYSTERY_CLUES?'<button type="button" data-add-clue>Добавить улику</button>':''}</li>`;
- const plan=()=>`${field('truth','Разгадка',def.truth,3,1200,'Можно оставить пустой, если её пока не знает никто')}${field('avoid','Чего избегать',def.avoid,2,600)}<ol class="mw-mys-edit-steps">${def.steps.map(stepHtml).join('')}</ol>${def.steps.length<MAX_MYSTERY_STEPS?'<button type="button" data-add-step>Добавить прорыв</button>':''}${def.steps.length?`<label class="mw-arc-final"><input type="checkbox" data-last-final ${def.steps.at(-1).final?'checked':''}><span><b>Последний прорыв раскрывает тайну</b><small>Без галочки к ней можно будет придумать следующий</small></span></label>`:''}`;
+ const clueHtml=(clue,i)=>`<li data-clue="${esc(clue.id||'')}"><div class="mw-mys-edit-head"><b>Улика ${i+1}${marks[clue.id]?' · найдена':''}</b><button type="button" data-drop-clue aria-label="Убрать улику ${i+1}">Убрать</button></div>${field('title','Что это',clue.title,0,L.clue,'Например: мокрый плащ у печи')}${field('playerHint','Подсказка для игрока',clue.playerHint,0,L.hint,'Где искать, без спойлеров')}<details><summary>Для модели</summary>${field('directorPrompt','Как она может попасть в сцену',clue.directorPrompt,2,L.how)}${field('complete_when','Когда считать найденной',clue.complete_when,2,L.when)}</details></li>`;
+ const stepHtml=(step,i)=>`<li class="mw-mys-edit-step" data-step="${esc(step.id||'')}"><div class="mw-mys-edit-head"><strong>Прорыв ${i+1}${marks[step.id]?' · случился':''}</strong><button type="button" data-drop-step aria-label="Убрать прорыв ${i+1}">Убрать</button></div>${field('title','Название',step.title,0,L.step)}${field('question','Вопрос, который видно до прорыва',step.question,0,L.question,'Например: кто был наверху в ту ночь?')}${field('reveal','Что станет известно',step.reveal,3,L.reveal)}<details><summary>Для модели</summary>${field('complete_when','Когда считать, что это узнали',step.complete_when,2,L.when)}</details><ol class="mw-mys-edit-clues">${step.clues.map(clueHtml).join('')}</ol>${step.clues.length<MAX_MYSTERY_CLUES?'<button type="button" data-add-clue>Добавить улику</button>':''}</li>`;
+ const plan=()=>`${field('truth','Разгадка',def.truth,3,L.truth,'Можно оставить пустой, если её пока не знает никто')}${field('avoid','Чего избегать',def.avoid,2,L.avoid)}<ol class="mw-mys-edit-steps">${def.steps.map(stepHtml).join('')}</ol>${def.steps.length<MAX_MYSTERY_STEPS?'<button type="button" data-add-step>Добавить прорыв</button>':''}${def.steps.length?`<label class="mw-arc-final"><input type="checkbox" data-last-final ${def.steps.at(-1).final?'checked':''}><span><b>Последний прорыв раскрывает тайну</b><small>Без галочки к ней можно будет придумать следующий</small></span></label>`:''}`;
  let planOpen=!spoilers||def.shown===true;
  const draw=()=>{
-  form.innerHTML=`${field('title','Название',def.title,0,90,'Например: погасший маяк')}${field('hook','Вопрос, который не даёт покоя',def.hook,2,400)}${field('topics','Другие названия темы, через запятую',(def.topics||[]).join(', '),0,400,'По ним находки из постов попадут в эту тайну')}${spoilers?`<details data-plan ${planOpen?'open':''}><summary>План: разгадка, прорывы и улики (спойлеры)</summary>${plan()}</details>`:`<section data-plan>${plan()}</section>`}<label class="mw-arc-final"><input type="checkbox" data-hide ${def.shown?'':'checked'}><span><b>Скрыть от меня разгадку и прорывы</b><small>Без галочки весь план будет виден в карточке тайны</small></span></label><p data-status role="status"></p><div class="mw-formactions"><button type="submit">Сохранить</button></div>`;
+  form.innerHTML=`${field('title','Название',def.title,0,L.title,'Например: погасший маяк')}${field('hook','Вопрос, который не даёт покоя',def.hook,2,L.hook)}${field('topics','Другие названия темы, через запятую',(def.topics||[]).join(', '),0,400,'По ним находки из постов попадут в эту тайну')}${spoilers?`<details data-plan ${planOpen?'open':''}><summary>План: разгадка, прорывы и улики (спойлеры)</summary>${plan()}</details>`:`<section data-plan>${plan()}</section>`}<label class="mw-arc-final"><input type="checkbox" data-hide ${def.shown?'':'checked'}><span><b>Скрыть от меня разгадку и прорывы</b><small>Без галочки весь план будет виден в карточке тайны</small></span></label><p data-status role="status"></p><div class="mw-formactions"><button type="submit">Сохранить</button></div>`;
  };
  const collect=()=>{
   const get=(box,name)=>[...box.querySelectorAll('[data-field="'+name+'"]')].find(x=>(x.closest('[data-clue],[data-step]')||form)===box)?.value.trim()||'';
@@ -2918,7 +2954,7 @@ function openMysteryEditor(id=null,draft=null){
 }
 function openMysteryClosing(id){
  const c=ctx(),def=getView(c).mysteryDefs[id];if(!def)return;
- const root=openWorkflow('Закрыть тайну',`<p><b>${esc(def.title)}</b></p>${def.truth?'<p>Если тайна раскрыта, в карточке появится её разгадка.</p>':'<label>Разгадка, если она нашлась<textarea data-truth rows="3" maxlength="1200"></textarea></label>'}<div class="mw-formactions"><button type="button" data-end="solved">Тайна раскрыта</button><button type="button" data-end="dropped">Оставить нераскрытой</button></div>`);
+ const root=openWorkflow('Закрыть тайну',`<p><b>${esc(def.title)}</b></p>${def.truth?'<p>Если тайна раскрыта, в карточке появится её разгадка.</p>':'<label>Разгадка, если она нашлась<textarea data-truth rows="3" maxlength="${MYSTERY_LIMITS.truth}"></textarea></label>'}<div class="mw-formactions"><button type="button" data-end="solved">Тайна раскрыта</button><button type="button" data-end="dropped">Оставить нераскрытой</button></div>`);
  for(const button of root.querySelectorAll('[data-end]'))button.onclick=()=>{
   const now=ctx();if(currentScope(now)!==currentScope(c)||!getView(now).mysteryDefs[id])return;
   const truth=root.querySelector('[data-truth]')?.value.trim();
@@ -3010,7 +3046,7 @@ function openMainPlanner(storyId=null,typed=null){
    const state=read(now),wish=direction.value.trim(),{posts,cast}=memory,final=finale.checked,secret=mystery();
    const journal=story?arcJournal(v.quests[storyId],arcQuotes(now.chat,state.ledger,storyId)):null;
    const ask=(text,budget)=>mawsServiceRequest(now,state,story?nextArcPrompt(v,storyId,journal,wish,text,posts,final,secret,cast):mainPlanPrompt(v,wish,text,posts,final,secret,cast),budget,'main-plan');
-   const reply=await plannerReply(ask,memory.text,pending,status);
+   const reply=await plannerReply(ask,memory.text,pending,status,'plan');
    if(!reply)return;
    raw=reply.raw;const shortened=reply.shortened;
    if(!pending())return;
@@ -3072,7 +3108,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
+ const api={normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -3986,7 +4022,7 @@ async function planSideQuestCore(qid){
   if(stopped||chatEpoch!==epoch||currentScope(ctx())!==scope||storyStamp(ctx())!==stamp)return;
   const memory=state.planSources.entries?sources.text:recentMemory(sources.text);
   const prompt=sidePlanPrompt(getView(c),{title:d.title,short:d.short,genre:d.genre,buddy:d.buddy,insight:d.insight},sources.posts,d.mystery,sources.cast,memory);
-  const raw=await mawsServiceRequest(c,state,prompt,3000,'side-plan');
+  const raw=await wholeReply(budget=>mawsServiceRequest(c,state,prompt,budget,'side-plan'),'plan',3000,()=>!stopped&&chatEpoch===epoch&&currentScope(ctx())===scope);
   const arcs=normalizeGeneratedPlan(planningReply(raw,'plan'),d.title);
   const c2=ctx();if(stopped||chatEpoch!==epoch||currentScope(c2)!==scope||storyStamp(c2)!==stamp||getView(c2).quests[qid]?.status!=='active')return;
   update(c2,s=>{const previous=s.generated[qid]||d;if(Array.isArray(previous.arcs)&&previous.arcs.length)return;s.generated[qid]={...previous,arcs};});
@@ -4127,7 +4163,7 @@ async function generateExtraSideChoices(mode='usual'){
   if(request!==sideGenerationToken||sidePending!==pending||pending.scope!==currentScope(ctx())||pending.stamp!==storyStamp(ctx()))return;
   if(memory!==text)trimmed='Лорбук большой, взяты последние записи. Нужные можно отметить в «Что учесть».';
   const prompt=common+'\n'+(mode==='secondary'?specialPrompt:usualPrompt)+['',...mysteryEvents(v,secret),...cast,...(memory?['Lorebook: '+JSON.stringify(memory)]:[])].join('\n')+'\nData of the current game: '+JSON.stringify(storyContext(v))+'\nRECENT POSTS:\n'+JSON.stringify(posts);
-  const raw=await mawsServiceRequest(c,s,prompt,Math.max(5200,wanted*1900),'side-choices');
+  const raw=await wholeReply(budget=>mawsServiceRequest(c,s,prompt,budget,'side-choices'),'choices',Math.max(5200,wanted*1900),()=>request===sideGenerationToken&&pending.scope===currentScope(ctx()));
   generated=validateSideChoices(planningReply(raw,'choices'),wanted,mode,v,[...written,...existing]);
   if(secret)for(const option of generated)option.mystery=secret;
   if(generated.length<wanted)error='Доступных вариантов: '+generated.length+'. Можно принять любой или запросить новые.';
@@ -4523,8 +4559,25 @@ function avatarBakeScale(raw,box,size){
  const long=Math.max(size.w,size.h),shown=size.w*box.w/(avatarCover(box,size).w*avatarFrame(raw).z);
  return Math.min(1,640/long,Math.max(AVATAR_WIDTH/shown,320/long));
 }
+// A photo from a phone has tens of megapixels, and every move of the frame painted all of them.
+// The window shows and saves a small copy. Four times the size of the frame is enough for any zoom.
+const AVATAR_COPY=1280;
+async function avatarCopy(img,file){
+ const w=img.naturalWidth||512,h=img.naturalHeight||512,k=Math.min(1,AVATAR_COPY/Math.max(w,h)),width=Math.max(1,Math.round(w*k)),height=Math.max(1,Math.round(h*k));
+ let picture=null;
+ // The browser shrinks a file away from the main thread. A photo may be stored lying on its side,
+ // so the proportions are compared with what the browser itself shows.
+ if(file&&k<1&&host.createImageBitmap)try{
+  picture=await host.createImageBitmap(file,{imageOrientation:'from-image',resizeWidth:width,resizeQuality:'high'});
+  if(Math.abs(picture.width/picture.height-w/h)>.02*w/h){picture.close();picture=null;}
+ }catch(_e){picture=null;}
+ if(!picture)await img.decode?.().catch(()=>{});
+ const canvas=doc.createElement('canvas'),paint=canvas.getContext('2d');if(!paint)throw Error('Браузер не дал обработать картинку.');
+ canvas.width=width;canvas.height=height;paint.imageSmoothingQuality='high';
+ paint.drawImage(picture||img,0,0,width,height);picture?.close();return canvas;
+}
 function avatarBake(img,frame,box){
- const size={w:img.naturalWidth,h:img.naturalHeight};let scale=avatarBakeScale(frame,box,size);
+ const size={w:img.width,h:img.height};let scale=avatarBakeScale(frame,box,size);
  const canvas=doc.createElement('canvas'),paint=canvas.getContext('2d');if(!paint)throw Error('Браузер не дал обработать картинку.');
  for(let attempt=0;attempt<6;attempt++,scale*=.8){
   canvas.width=Math.max(1,Math.round(size.w*scale));canvas.height=Math.max(1,Math.round(size.h*scale));
@@ -4550,7 +4603,7 @@ function avatarDialog(person){
  const state=read(c),saved=state.avatarOverrides?.[person],savedKind=avatarSourceKind(saved,host.URL);
  const locked=savedKind==='remote'&&!approvedAvatarUrls.has(scope+'\n'+saved);
  const root=openWorkflow('Аватар · '+p.name,`<div class="mw-avatar-edit">
-  <div class="mw-avatar-stage" tabindex="0" role="group" aria-label="Кадр аватара. Картинку двигают стрелки, приближают плюс и минус"><img alt="" draggable="false" referrerpolicy="no-referrer" hidden><span class="mw-avatar-blank" aria-hidden="true">${esc(avatarInitials(p))}</span></div>
+  <div class="mw-avatar-stage" tabindex="0" role="group" aria-label="Кадр аватара. Картинку двигают стрелки, приближают плюс и минус"><canvas width="1" height="1" hidden></canvas><span class="mw-avatar-blank" aria-hidden="true">${esc(avatarInitials(p))}</span></div>
   <div class="mw-avatar-tools">
    <p class="mw-avatar-hint"></p>
    <label class="mw-avatar-zoom">Приблизить<input type="range" min="1" max="${AVATAR_MAX_ZOOM}" step="0.01" value="1" disabled></label>
@@ -4562,23 +4615,29 @@ function avatarDialog(person){
   <p class="mw-avatar-status" role="status"></p>
   <div class="mw-formactions"><button type="button" class="mw-avatar-save" data-avatar="save" disabled>Сохранить</button>${saved?'<button type="button" data-avatar="reset">Убрать картинку</button>':''}</div>`);
  root.classList.add('mw-avatar-window');
- const $=selector=>root.querySelector(selector),stage=$('.mw-avatar-stage'),img=stage.querySelector('img'),blank=$('.mw-avatar-blank');
+ const $=selector=>root.querySelector(selector),stage=$('.mw-avatar-stage'),blank=$('.mw-avatar-blank');
  const zoom=$('.mw-avatar-zoom input'),save=$('[data-avatar="save"]'),status=$('.mw-avatar-status'),hint=$('.mw-avatar-hint'),files=$('input[type="file"]');
- let source=null,frame=avatarFrame(),objectUrl='',turn=0;
+ let source=null,frame=avatarFrame(),objectUrl='',turn=0,picture=stage.querySelector('canvas');
  const say=text=>{status.textContent=text;};
  const freeUrl=()=>{if(objectUrl)host.URL.revokeObjectURL(objectUrl);objectUrl='';};
- const size=()=>({w:img.naturalWidth||1,h:img.naturalHeight||1});
+ const size=()=>({w:picture.width,h:picture.height});
  const box=()=>({w:stage.clientWidth||1,h:stage.clientHeight||1});
  const paint=()=>{
-  const ready=!!source;img.hidden=!ready;blank.hidden=ready;zoom.disabled=save.disabled=!ready;
-  img.style.cssText=avatarFrameStyle(frame);zoom.value=String(frame.z);
+  const ready=!!source;picture.hidden=!ready;blank.hidden=ready;zoom.disabled=save.disabled=!ready;
+  picture.style.cssText=avatarFrameStyle(frame);zoom.value=String(frame.z);
   hint.textContent=ready?'Двигай картинку пальцем или мышкой.':'Загрузи файл или вставь ссылку, а потом выбери кадр.';
  };
- const show=(src,kind,next)=>{
-  const mine=++turn;source=null;save.disabled=true;say('Открываю картинку…');
-  img.onload=()=>{if(mine!==turn)return;source={src,kind};frame=avatarFrame(next);say('');paint();};
-  img.onerror=()=>{if(mine!==turn)return;paint();say(kind==='remote'?'Картинка по этой ссылке не открылась. Нужна прямая ссылка на сам файл.':'Этот файл не открылся как картинка.');};
-  img.removeAttribute('src');img.src=src;
+ const show=(src,kind,next,file=null)=>{
+  const mine=++turn,img=new host.Image();source=null;save.disabled=true;say('Открываю картинку…');
+  const failed=()=>{if(mine!==turn)return;paint();say(kind==='remote'?'Картинка по этой ссылке не открылась. Нужна прямая ссылка на сам файл.':'Этот файл не открылся как картинка.');};
+  img.onload=async()=>{
+   if(mine!==turn)return;
+   try{
+    const copy=await avatarCopy(img,file);if(mine!==turn)return;
+    picture.replaceWith(copy);picture=copy;freeUrl();source={src,kind};frame=avatarFrame(next);say('');paint();
+   }catch(err){console.warn('[MAWS] avatar',err);failed();}
+  };
+  img.onerror=failed;img.referrerPolicy='no-referrer';img.src=src;
  };
  const allow=src=>{
   if(!approvedAvatarUrls.has(scope+'\n'+src)&&!host.confirm('Загрузить внешний аватар? Сервер картинки увидит твой IP-адрес. Разрешение действует до перезагрузки страницы.'))return false;
@@ -4591,7 +4650,7 @@ function avatarDialog(person){
   update(ctx(),change);closeWorkflow();redraw();
  };
  const disposeWindow=root.__mwDispose;
- root.__mwDispose=()=>{disposeWindow?.();turn++;img.onload=img.onerror=null;freeUrl();};
+ root.__mwDispose=()=>{disposeWindow?.();turn++;freeUrl();};
  // Fingers and the mouse: one pointer moves the picture, two also zoom it.
  const pointers=new Map();
  const spread=()=>{const [a,b]=[...pointers.values()];return {x:(a.x+(b||a).x)/2,y:(a.y+(b||a).y)/2,far:b?Math.hypot(a.x-b.x,a.y-b.y):0};};
@@ -4617,8 +4676,8 @@ function avatarDialog(person){
   const file=files.files?.[0];files.value='';if(!file)return;
   if(!/^image\/(?:png|jpeg|webp|gif)$/i.test(file.type)){say('Нужен файл PNG, JPG, WEBP или GIF.');return;}
   if(file.size>20*1024*1024){say('Картинка больше 20 МБ. Выбери файл поменьше.');return;}
-  const old=objectUrl;objectUrl=host.URL.createObjectURL(file);if(old)host.URL.revokeObjectURL(old);
-  show(objectUrl,'file');
+  freeUrl();objectUrl=host.URL.createObjectURL(file);
+  show(objectUrl,'file',null,file);
  });
  $('form').addEventListener('submit',e=>{
   e.preventDefault();
@@ -4634,7 +4693,7 @@ function avatarDialog(person){
   else if(action==='reset')finish(x=>{delete x.avatarOverrides?.[person];delete x.avatarFrames?.[person];});
   else if(action==='save'&&source){
    try{
-    const src=source.kind==='file'?avatarBake(img,frame,box()):source.src,next={x:+frame.x.toFixed(4),y:+frame.y.toFixed(4),z:+frame.z.toFixed(3)};
+    const src=source.kind==='file'?avatarBake(picture,frame,box()):source.src,next={x:+frame.x.toFixed(4),y:+frame.y.toFixed(4),z:+frame.z.toFixed(3)};
     finish(x=>{x.avatarOverrides={...x.avatarOverrides,[person]:src};x.avatarFrames={...x.avatarFrames,[person]:next};});
    }catch(err){say('Не сохранено. '+String(err?.message||err));}
   }
@@ -5533,7 +5592,17 @@ function tavernThemeChanged(){
   applyTheme(theme);if(settingsView?.section==='theme'||settingsView?.section==='speech')drawSettings();
  });
 }
-const tavernObserver=new host.MutationObserver(tavernThemeChanged);
+// The keyboard and swipes write sizes to the same place. Measuring colours after them slowed typing down.
+function themeMarks(){
+ const style=doc.documentElement.style,own=[];
+ for(const name of style)if(!/^(?:--doc-height|--slide-mes|position|overflow|inset|top|left|right|bottom|width|height)/.test(name))own.push(name+':'+style.getPropertyValue(name));
+ return [own.join(';'),doc.documentElement.className,doc.documentElement.dataset.theme,doc.body.className].join('|');
+}
+let tavernMarks=themeMarks();
+const tavernObserver=new host.MutationObserver(()=>{
+ const marks=themeMarks();if(marks===tavernMarks)return;
+ tavernMarks=marks;tavernThemeChanged();
+});
 tavernObserver.observe(doc.documentElement,{attributes:true,attributeFilter:['style','class','data-theme']});
 tavernObserver.observe(doc.body,{attributes:true,attributeFilter:['class']});
 function applyTheme(own){
@@ -5881,7 +5950,7 @@ async function submit(e){
   }
   if(kind==='speakerCreate'||kind==='speechSample'){speechSubmit(kind,data,c);return;}
   if(kind==='mysteryNote'){
-   const text=mysteryText(data.get('text'),400);if(!text)return;
+   const text=mysteryText(data.get('text'),MYSTERY_LIMITS.note);if(!text)return;
    if(append(c,{kind:'mysteryNote',mystery:f.dataset.quest,note:{type:String(data.get('type')),text}}))markSeen(c,['mysteries']);else host.alert('Сначала нужен хотя бы один ответ ролевой модели.');
    ui.mysteryNote=null;redraw();return;
   }

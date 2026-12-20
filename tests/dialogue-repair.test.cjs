@@ -3,7 +3,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
-const engine=fs.readFileSync(path.join(__dirname,'../engine.js'),'utf8');
+const engine=fs.readFileSync(path.join(__dirname,'../engine.js'),'utf8').replace(/\r\n/g,'\n');
 const slice=(from,to)=>{const a=engine.indexOf(from),b=engine.indexOf(to,a);assert(a>=0&&b>a,from);return engine.slice(a,b);};
 
 // Minimal stand-ins: one .mes_text body per message.

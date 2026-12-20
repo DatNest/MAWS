@@ -304,4 +304,59 @@ assert.equal((JSON.stringify(A.storyContext(look(g))).match(/Дело номер
 const long = A.normalizeMysteryPlan({ title: 'Т', truth: 'П', breakthroughs: Array.from({ length: 9 }, (_, i) => ({ title: 'Ш' + i, reveal: 'Р' + i })) }, { mode: 'ai' });
 assert.equal(long.steps.length, 6); assert.equal(long.steps.at(-1).reveal, 'Р8'); assert.equal(long.steps.at(-1).final, true);
 
-console.log('mysteries: ok');
+// Long texts come through whole: from the model, through saving, into the request.
+const words = (start, n) => start + ' ' + Array.from({ length: n }, (_, i) => 'слово' + i).join(' ') + ' конец.';
+const wordy = { title: words('Дело', 8), hook: words('Завязка', 60), truth: words('Разгадка', 400), breakthroughs: [
+  { title: words('Шаг', 10), question: words('Вопрос', 40), reveal: words('Открылось', 200), complete_when: words('Когда', 120), clues: [{ title: words('Улика', 20), playerHint: words('Намёк', 50), directorPrompt: words('Ход', 120), complete_when: words('Нашли', 120) }] },
+  { title: 'Второй', reveal: words('Дальше', 200), complete_when: 'Раскрыли', clues: [] }] };
+const kept = plain(A.normalizeMysteries(plain({ MYS_L: A.normalizeMysteryPlan(A.planningReply(JSON.stringify(wordy), 'mystery'), { mode: 'ai' }) }))).MYS_L;
+assert.equal(kept.title, wordy.title); assert.equal(kept.hook, wordy.hook); assert.equal(kept.truth, wordy.truth);
+for (const key of ['title', 'question', 'reveal', 'complete_when']) assert.equal(kept.steps[0][key], wordy.breakthroughs[0][key], key);
+for (const key of ['title', 'playerHint', 'directorPrompt', 'complete_when']) assert.equal(kept.steps[0].clues[0][key], wordy.breakthroughs[0].clues[0][key], key);
+g = game(); g.s.mysteries = A.normalizeMysteries({ [ID]: kept });
+const request = A.mysteryPrompt(look(g));
+assert.ok(request.includes(kept.steps[0].reveal), 'the current breakthrough goes in full');
+assert.ok(!request.includes(kept.steps[1].reveal) && request.includes('Дальше слово0'), 'the next one goes as its beginning');
+
+// The safety limit never splits a word, and the beginning stays verbatim.
+assert.equal(A.mysteryText('один два три', 9), 'один два');
+assert.equal(A.mysteryText('один два три', 8), 'один два');
+assert.equal(A.mysteryText('абвгдежз', 4), 'абвг');
+assert.ok(words('x', 3000).startsWith(A.mysteryText(words('x', 3000), 5000)));
+
+// Notes hidden before the limits were raised keep their IDs.
+const longNote = words('Запись', 120);
+assert.equal(A.mysteryNoteId({ type: 'fact', text: longNote }), A.mysteryNoteId({ type: 'fact', text: longNote.slice(0, 400) }));
+
+// A reply that stopped halfway is refused at any point, never taken for a smaller plan.
+const whole = JSON.stringify(wordy), story = JSON.stringify({ arcs: [{ title: 'Арка', goals: [{ text: 'Цель { " один' }, { text: 'Цель два' }] }, { title: 'Арка 2', goals: [{ text: 'Цель' }] }] });
+for (let i = 2; i < whole.length; i += 97) assert.throws(() => A.planningReply(whole.slice(0, i), 'mystery'), /оборвался/, 'mystery ' + i);
+// Without the very last brace the list of arcs is still complete.
+for (let i = 2; i < story.length - 1; i++) assert.throws(() => A.planningReply('План: ' + story.slice(0, i), 'plan'), /оборвался/, 'plan ' + i);
+assert.equal(A.planningReply('План: ' + story + ' Готово {', 'plan').arcs.length, 2);
+// A broken quote is not a cut-off: the usual message stays.
+const broken = whole.replace('слово5 ', 'сло"во5 ');
+assert.equal(A.replyCutOff(broken), false); assert.throws(() => A.planningReply(broken, 'mystery'), /нет тайны/);
+assert.equal(A.replyCutOff(whole), false); assert.equal(A.replyCutOff('Нет плана'), false);
+
+// A cut-off reply is asked for once more with a larger limit, and only once.
+(async () => {
+  const ask = async (replies, alive = () => true) => {
+    const budgets = [], status = {};
+    const reply = await A.plannerReply(async (_text, budget) => { budgets.push(budget); const next = replies.shift(); if (next instanceof Error) throw next; return next; }, 'память', alive, status, 'mystery');
+    return { raw: reply.raw, budgets, status: status.textContent || '' };
+  };
+  const half = whole.slice(0, 900);
+  let got = await ask([whole]); assert.deepEqual(got.budgets, [4000]); assert.equal(got.raw, whole);
+  got = await ask([half, whole]); assert.deepEqual(got.budgets, [4000, 8000]); assert.equal(got.raw, whole); assert.match(got.status, /оборвался/);
+  got = await ask([half, half]); assert.equal(got.budgets.length, 2); assert.throws(() => A.planningReply(got.raw, 'mystery'), /оборвался/);
+  got = await ask([half, Error('limit is too large')]); assert.equal(got.raw, half);
+  // A whole plan after an unfinished draft in the model's thoughts is not asked for twice.
+  const thought = 'Думаю: {"title": "Чернов\n\n```json\n' + whole + '\n```';
+  got = await ask([thought]); assert.equal(got.budgets.length, 1); assert.equal(A.planningReply(thought, 'mystery').breakthroughs.length, 2);
+  // Side stories and their plans are asked the same way.
+  const tries = []; const choices = JSON.stringify({ choices: [{ title: 'Раз' }, { title: 'Два' }] }), queue = [choices.slice(0, 30), choices];
+  assert.equal(await A.wholeReply(async n => { tries.push(n); return queue.shift(); }, 'choices', 5200, () => true), choices); assert.deepEqual(tries, [5200, 10400]);
+  got = await ask([half], () => false); assert.equal(got.budgets.length, 1, 'a closed window asks nothing');
+  console.log('mysteries: ok');
+})().catch(error => { console.error(error); process.exitCode = 1; });

@@ -37,6 +37,21 @@ const panelEnv={
  panelFooter:()=>'',unreadFor:()=>({}),panelTabs:()=>[['scene','Сцена'],['people','Персонажи'],['quests','Задания']], console
 };
 vm.runInNewContext(engine.slice(panelStart,panelEnd)+'\nthis.makePanel=panelHtml;',panelEnv);
+// The phone keyboard moves the viewport at almost every key: the page root must stay untouched.
+{
+ const from=engine.indexOf('function bindPopupViewport('),to=engine.indexOf('\n}',from)+2;
+ let writes=0,text='',removed=false;
+ const target=()=>{const all={};return {all,addEventListener:(n,f)=>{(all[n]??=new Set()).add(f);},removeEventListener:(n,f)=>all[n].delete(f)};};
+ const viewport=Object.assign(target(),{offsetTop:0,offsetLeft:0,width:400,height:800}),host=Object.assign(target(),{visualViewport:viewport});
+ const style={get textContent(){return text;},set textContent(v){text=v;writes++;},remove(){removed=true;}};
+ const env={host,doc:{createElement:()=>style,head:{appendChild(){}}}};
+ const stop=vm.runInNewContext('('+engine.slice(from,to)+')',env)();
+ const fire=()=>viewport.all.resize.forEach(f=>f());
+ assert.equal(text,'.mw-popup{--mw-view-top:0px;--mw-view-left:0px;--mw-view-width:400px;--mw-view-height:800px}');
+ fire();fire();assert.equal(writes,1,'the same size is not written again');
+ viewport.height=420;fire();assert.equal(writes,2);assert.match(text,/height:420px/);
+ stop();assert.ok(removed&&!viewport.all.resize.size&&!viewport.all.scroll.size&&!host.all.resize.size);
+}
 const view={scene:{dateISO:'2026-11-25',time:'12:00',place:'Метрополис'}};
 const compact=panelEnv.makePanel(view,{tab:'scene'},false,3);
 assert.match(compact,/mw-compact-toggle/);
