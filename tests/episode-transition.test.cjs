@@ -79,6 +79,39 @@ for (const part of ['История A', 'Маяк снова горит.', 'Ис
 assert.ok(!text.includes('has already written a post'));
 assert.ok(A.openingPrompt(s.episodeOpening, v, s, [...before, me('иду')]).includes('has already written a post'));
 
+// ── where the first scene can begin ──
+{
+  const goal = n => ({ id: 'g' + n, title: 'Цель ' + n, playerHint: 'Подсказка ' + n, directorPrompt: 'Указание ' + n, complete_when: 'Факт ' + n });
+  const begin = quest('B', { offer: 'Ручной запуск', buddy: 'Лея', arcs: [{ id: 'a1', title: 'Первая арка', mode: 'ALL', goals: [goal(1), goal(2), goal(3)] }, { id: 'a2', title: 'Вторая арка', mode: 'ALL', goals: [goal(7)] }] });
+  const start = JSON.stringify(A.storyBeginning(begin, 'B'));
+  for (const part of ['Завязка B', 'Первая арка', 'Цель 1', 'Указание 2']) assert.ok(start.includes(part), part);
+  for (const part of ['Указание 3', 'Вторая арка', 'Указание 7', 'Ручной запуск']) assert.ok(!start.includes(part), 'only the beginning: ' + part);
+  const old = JSON.stringify(A.storyBeginning(quest('B', { steps: ['Шаг 1', 'Шаг 2', 'Шаг 3'], stages: [{ id: 's1', title: 'Этап 1', prompt: 'Встреча в порту', complete_when: 'Встретились' }] }), 'B'));
+  assert.ok(old.includes('Шаг 2') && old.includes('Встреча в порту') && !old.includes('Шаг 3'), 'packs with steps work too');
+  assert.ok(A.storyBeginning(quest('B'), 'B').title, 'a story without goals does not break');
+
+  const view = { ...v, defs: { ...v.defs, B: begin }, scene: { place: 'Маяк', time: 'Вечер' }, mysteries: { M: { truth: 'Разгадка' } } };
+  const asked = A.openingPlacePrompt(view, s, { from: 'A', to: 'B' }, [{ post: 1, text: 'конец' }], ['Старый порт']);
+  for (const part of ['Указание 1', 'Маяк снова горит.', '"place":"Маяк"', 'конец', 'Старый порт', '"places"']) assert.ok(asked.includes(part), part);
+  assert.ok(!asked.includes('Разгадка'), 'the player sees the answer');
+
+  const read = (raw, seen) => plain(A.readOpeningPlaces(raw, seen));
+  assert.deepEqual(read('{"places":["Старый порт.","старый порт","Рынок","Башня","Лес"],"time":"Через месяц"}'), { places: ['Старый порт', 'Рынок', 'Башня'], time: 'Через месяц' });
+  assert.deepEqual(read('Вот:\n```json\n{"places":["Порт | причал [ночь]\\nу воды"]}\n```'), { places: ['Порт причал ночь у воды'], time: '' }, 'nothing that breaks the scene line');
+  assert.deepEqual(read('{"places":["Старый порт","Рынок"]}', ['СТАРЫЙ ПОРТ']).places, ['Рынок'], 'other places are really other');
+  assert.deepEqual(read('{"places":"Рынок"}').places, ['Рынок']);
+  assert.deepEqual(read('{"place":"Рынок"}').places, ['Рынок']);
+  assert.deepEqual(read('["Рынок"]').places, ['Рынок']);
+  assert.deepEqual(read('<think>{"places":["Черновик"]}</think>\n{"places":["Рынок"]}').places, ['Рынок'], 'a draft from the thoughts is not the answer');
+  assert.deepEqual(read('{"places":[{"place":"Рынок"},{"name":"Порт"},null]}').places, ['Рынок', 'Порт']);
+  assert.deepEqual(read('{"places":["the best place","another place","Рынок"],"time":""}').places, ['Рынок'], 'the words of the sample are not places');
+  assert.deepEqual(plain(A.readOpeningPlaces('{"places":["Дом {{user}}","Комната {{Char}}"]}', [], { user: 'Вера', char: 'Лея' })).places, ['Дом Вера', 'Комната Лея']);
+  assert.ok(!asked.includes('The last post is by'));
+  assert.ok(A.openingPlacePrompt(view, s, { from: 'A', to: 'B' }, [{ post: 1, author: '{{user}}', text: 'Вхожу на рынок' }]).includes('The last post is by'));
+  for (const empty of ['', 'Рынок', '{}', 'null', '5', '{"places":[null,7,{},"","⟦MAWS_SCENE:x⟧"]}', JSON.stringify({ places: ['я'.repeat(200)] })]) assert.deepEqual(read(empty), { places: [], time: '' }, empty);
+  for (const place of read('{"places":["a|b","c]d","e\\nf"],"time":"x|y"}').places) assert.equal(A.openingFieldsError({ time: '', place, events: '' }), '');
+}
+
 // ── lorebook entries that follow the story ──
 const mark = name => plain(A.arcBookMark({ name }));
 assert.deepEqual(mark('[MAWS_SHARED] Мир'), { shared: true });

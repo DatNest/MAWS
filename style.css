@@ -1575,7 +1575,7 @@ to{opacity:1;transform:none}
 .mw-settings .mw-scan-report small { display: inline; }
 .mw-settings .mw-scan-report p { margin: 4px 0 0; color: var(--maws-color-13, #aebeca); }
 .mw-settings .mw-task-feedback { display: block; margin-block: 4px 10px; font: 13px/1.5 system-ui, sans-serif; }
-.mw-settings .mw-spin { display: inline-block; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: mw-spinning .8s linear infinite; }
+:is(.mw-settings, .mw-episode) .mw-spin { display: inline-block; width: 13px; height: 13px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -2px; animation: mw-spinning .8s linear infinite; }
 
 /* One prompt, one request or one story takes the whole page: the text grows, the buttons stay in sight */
 .mw-settings .mw-set-page > .mw-set-editor { display: flex; flex: 1 0 auto; flex-direction: column; gap: 0; margin: -12px 0 0; padding: 0; border: 0; background: none; }
@@ -1928,6 +1928,13 @@ to{opacity:1;transform:none}
 .mw-workflow .mw-ep-times { display: flex; flex-wrap: wrap; gap: 8px; margin-block: -4px 16px; }
 .mw-workflow .mw-ep-times button { min-height: 40px; padding: 8px 12px; background: transparent; color: var(--maws-color-9, #e2e8eb); }
 .mw-workflow .mw-ep-times button[aria-pressed="true"] { border-color: var(--maws-color-16, #d8bc87); background: var(--maws-color-78, #354650); color: var(--maws-color-79, #f0f5f8); box-shadow: inset 0 0 0 1px var(--maws-color-16, #d8bc87); }
+.mw-workflow .mw-ep-times[hidden] { display: none; }
+.mw-workflow [data-ep-places] button { max-width: 100%; text-align: start; overflow-wrap: anywhere; }
+.mw-workflow .mw-ep-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-block: -4px 16px; }
+.mw-workflow .mw-ep-ask span[data-ep-hint] { flex: 1 1 200px; min-width: 0; font: 400 13px/1.5 system-ui, sans-serif; color: var(--maws-color-13, #aebeca); overflow-wrap: anywhere; text-wrap: pretty; }
+.mw-workflow .mw-ep-ask span[data-ep-hint]:empty { display: none; }
+.mw-workflow .mw-ep-ask button { min-height: 40px; padding: 8px 12px; background: transparent; color: var(--maws-color-9, #e2e8eb); }
+.mw-workflow .mw-ep-ask button:disabled { opacity: .5; cursor: not-allowed; }
 .mw-workflow .mw-ep-note { color: var(--maws-color-13, #aebeca); }
 .mw-episode .mw-formactions { margin-block-start: 16px; }
 .mw-episode .mw-formactions button { min-height: 44px; padding: 10px 16px; border-radius: 6px; font-size: 14px; }
