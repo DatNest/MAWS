@@ -194,7 +194,9 @@ assert.deepEqual(plain(A.normalize({ ...A.defaultState(), mysteries: once }).mys
 g = game();
 play(g, 'На полке лежал срезанный фитиль.', ['b1:c1']);
 act(g, { kind: 'mysteryNote', note: { type: 'question', text: 'Где смотритель?' } });
+g.s.episodeOpening = { quest: 'P_X', from: '', after: 1, time: '', place: '', events: '' };
 const profile = plain(A.makeProfile(g.s, look(g), 'chat'));
+assert.equal(profile.state.episodeOpening, undefined, 'an opening post belongs to its chat');
 const other = [player('Новый чат'), bot('Здравствуй.')];
 const moved = { chat: other, s: A.applyImportedProfile(profile, other) };
 assert.equal(state(moved).marks.c1.state, 'done');

@@ -215,7 +215,7 @@ window.MAWSNativeBeforeGeneration = async function (chat, _contextSize, _abort, 
   if (!state.running) await reconcile();
   else await state.pending;
   if (scope !== currentScope() || !state.running || !isEnabled()) return;
-  await window.__MAWS_NATIVE_BRIDGE__?.syncPrompt?.();
+  await window.__MAWS_NATIVE_BRIDGE__?.syncPrompt?.(type);
   // Marks of switched-off parts in earlier replies would invite the model to repeat them.
   window.__MAWS_NATIVE_BRIDGE__?.trimHistory?.(chat, type);
 };

@@ -32,6 +32,7 @@ const sandbox={
  completionCelebration:id=>hits.push(id),
  freshCompletionTurns:new Map(),
  manualCompletionIds:new Set(),
+ generatingAt:null,
  mawsShouldCelebrate:A.mawsShouldCelebrate,
 };
 const code='const celebrationSeen=new Set();let celebrationInitialized=false,celebrationScope="";\n'+engine.slice(start,end)+'\nthis.watch=watchCompletions;';
@@ -56,4 +57,12 @@ assert.deepEqual(hits,['NEW']); // no reload celebrations
 sandbox.manualCompletionIds.add('chat-B|MANUAL');
 sandbox.watch(other,view(['OTHER_OLD','MANUAL'],3));
 assert.deepEqual(hits,['NEW','MANUAL']);
+// Without streaming the post is drawn while the generation still counts as running.
+const drawn=view(['OTHER_OLD','MANUAL','INSTANT'],12);
+sandbox.generatingAt={scope:'chat-B'};
+sandbox.watch(other,drawn);
+assert.deepEqual(hits,['NEW','MANUAL']);
+sandbox.generatingAt=null;sandbox.freshCompletionTurns.set('chat-B',12);
+sandbox.watch(other,drawn);
+assert.deepEqual(hits,['NEW','MANUAL','INSTANT']);
 console.log('PASS: fresh-turn scan gate, old side-plan isolation, completion watch baseline/late reconstruction/new generation/manual/switch');
