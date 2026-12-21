@@ -24,7 +24,7 @@ const lifecycle = {state, setLoading(){}, isEnabled:()=>enabled,
     refresh:()=>{refreshes++;}}},console};
 vm.runInNewContext(index.slice(start,end)+'\nthis.testReconcile=reconcile;', lifecycle);
 
-const panelStart=engine.indexOf('function panelHtml(');
+const panelStart=engine.indexOf('function sceneBarHtml(');
 const panelEnd=engine.indexOf('function romanceOfferHtml(',panelStart);
 assert(panelStart>=0&&panelEnd>panelStart);
 const panelEnv={
@@ -32,7 +32,7 @@ const panelEnv={
  currentScope:()=> 'chatA',
  mwIcon:()=>'<i></i>',
  esc:value=>String(value??''),
- rpDateFormat:date=>date||'Дата неизвестна',
+ sceneDate:scene=>scene.dateISO||'Дата неизвестна',tracks:()=>true,
  MAWS_BUILD:'2.4.5', pill:()=>'', sceneTab:()=>'<section id="expanded-test"></section>',
  panelFooter:()=>'',unreadFor:()=>({}),panelTabs:()=>[['scene','Сцена'],['people','Персонажи'],['quests','Задания']], console
 };

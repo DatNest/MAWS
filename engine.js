@@ -117,11 +117,12 @@ function mawsQuestDates(c,id,q,s=read(c)){
 }
 function mawsQuestTime(t){return [t?.date&&rpDateFormat(t.date),t?.time&&String(t.time).split(' · ')[0]].filter(Boolean).join(' · ')||'Не зафиксировано';}
 const SCENE_RX=/\[SCENE_BREAK\|([^|\]\n]+)\|([^\]\n]+)\]/g;
-function rpCalendar(chat,until,base=null,format=''){
+function rpCalendar(chat,until,base=null,format='',hud=true){
  const result={date:base?.scene?.dateISO||START_DATE,time:base?.scene?.time||START_SCENE.time,place:base?.scene?.place||START_SCENE.place};let lastClock=rpClock(result.time),skipPending=false;
+ if(base?.scene?.dateText)result.dateText=base.scene.dateText;
  function applyElapsed(minutes){if(minutes===null||!Number.isFinite(minutes)||minutes<1)return;if(lastClock===null){result.time=result.time.replace(/\s*·\s*\+\d+\s*мин.*$/,'')+' · время прошло';return;}const total=lastClock+minutes;result.date=rpAddDays(result.date,Math.floor(total/1440));lastClock=total%1440;result.time=rpFmtClock(lastClock)+' · '+(lastClock<5*60?'Ночь':lastClock<12*60?'Утро':lastClock<17*60?'День':lastClock<22*60?'Вечер':'Ночь');}
  function apply(time,place,ignoreRelative){if(!time&&!place)return;
-  if(time){const candidate=rpDateHint(time,result.date,lastClock,ignoreRelative);const dayChanged=candidate.date!==result.date;result.date=candidate.date;
+  if(time){const candidate=rpDateHint(time,result.date,lastClock,ignoreRelative);const dayChanged=candidate.date!==result.date;result.date=candidate.date;if(dayChanged)delete result.dateText;
    if(candidate.clock!==null){lastClock=candidate.clock;result.time=rpFmtClock(lastClock)+(String(time).includes(' · ')?' · '+String(time).split(' · ').slice(1).join(' · ').slice(0,35):'');}
    else {const dur=ignoreRelative?null:rpElapsed(time);if(!dayChanged&&dur!==null&&/^(?:через|спустя|прошло|прошел|минуло|\+)/i.test(String(time).trim()))applyElapsed(dur);else {result.time=String(time).slice(0,70);lastClock=null;}}
   }
@@ -143,6 +144,7 @@ function rpCalendar(chat,until,base=null,format=''){
     else {for(const passage of rpNarratedPassage(text)){if(passage.type==='elapsed')applyElapsed(passage.value);else apply(passage.value,null,false);}}
    }
    skipPending=false;
+   if(hud&&hudScene(msg)){const {dateISO,...seen}=withHud({dateISO:result.date,time:result.time,place:result.place,...(result.dateText?{dateText:result.dateText}:{})},msg);delete result.dateText;Object.assign(result,seen,{date:dateISO});lastClock=rpClock(result.time);}
   }
  }
  return result;
@@ -278,7 +280,7 @@ function sceneBreaks(text,format=''){
 // A post for planning and summaries: no service marks, the scene change in plain words, own rules applied.
 // The check of goals reads the post as it is: it has to find exact quotes.
 function readablePost(msg,s){
- const raw=mawsRpText(msg?.mes).replace(TAG,'').replace(/<!--[\s\S]*?-->/g,'').replace(/\[\/?MAWS_INTERVAL\]/g,'');
+ const raw=dropMarks(mawsRpText(msg?.mes)).replace(/<!--[\s\S]*?-->/g,'').replace(/\[\/?MAWS_INTERVAL\]/g,'');
  let text='',at=0;
  for(const x of sceneBreaks(raw,s?.sceneFormat)){text+=raw.slice(at,x.index)+'— '+x.time+' · '+x.place+' —';at=x.end;}
  text+=raw.slice(at);
@@ -708,6 +710,73 @@ function mawsRpText(value){
   .replace(/\[HUD_OFF:[^\]\r\n]+\][\s\S]*?\[\/HUD_OFF\]/gi,'')
   .replace(/\[HUD_SUMMARY\][\s\S]*?\[\/HUD_SUMMARY\]/gi,'');
 }
+// The date, the time and the place the HUD extension wrote into this very message. It counts the days of the
+// story by itself, so MAWS follows it: two different clocks in one post would only confuse everybody.
+const hudScenes=new WeakMap();
+const HUD_DATA=/(?:(?:^|\n)[ \t]*\[HUD\](?=\s*(?:\x60{3}|\{|[A-Za-z_]\w*\s*:))|\[HUD\](?=\s*(?:\x60{3}(?:json|yaml)?\s*)?\{\s*"))([\s\S]*?)\[\/HUD\]/gi;
+const ENGLISH_MONTHS=['jan','feb','mar','apr','may','jun','jul','aug','sep','oct','nov','dec'];
+function hudDate(text){
+ const x=String(text||'').toLocaleLowerCase('ru').replace(/ё/g,'е');
+ const made=(y,m,d)=>{const iso=String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0'),date=new Date(iso+'T12:00:00Z');return +y>=1000&&!Number.isNaN(date.getTime())&&date.toISOString().slice(0,10)===iso?iso:'';};
+ let m=/(?:^|\D)(\d{4})-(\d{1,2})-(\d{1,2})(?!\d)/.exec(x);if(m)return made(+m[1],+m[2],+m[3]);
+ m=/(?:^|\D)(\d{1,2})[./](\d{1,2})[./](\d{4})(?!\d)/.exec(x);if(m)return made(+m[3],+m[2],+m[1])||made(+m[3],+m[1],+m[2]);
+ m=/(?:^|\D)(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?([а-яa-z]+)\.?,?\s+(\d{4})(?!\d)/.exec(x);
+ if(!m){const us=/([a-z]+)\.?\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(?!\d)/.exec(x);if(us)m=[us[0],us[2],us[1],us[3]];}
+ if(!m)return '';
+ const month=RP_MONTHS.indexOf(m[2])+1||ENGLISH_MONTHS.indexOf(m[2].slice(0,3))+1;
+ return month?made(+m[3],month,+m[1]):'';
+}
+function hudClock(text){
+ const [head,...rest]=String(text||'').split('|').map(x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim());
+ let clock=rpClock(head);if(clock===null)return [head,...rest].filter(Boolean).join(' · ').slice(0,70);
+ if(/\d\s*p\.?m\b/i.test(head)&&clock<720)clock+=720;else if(/\d\s*a\.?m\b/i.test(head)&&clock>=720)clock-=720;
+ const part=rest.find(Boolean)||'';
+ return rpFmtClock(clock)+(part?' · '+(part[0].toLocaleUpperCase('ru')+part.slice(1)).slice(0,35):'');
+}
+function hudFields(body){
+ const text=body.replace(/\x60{3}(?:json|yaml)?/gi,'').trim(),word=x=>typeof x==='string'||typeof x==='number'?String(x).trim():'';
+ const first=(o,...keys)=>o&&typeof o==='object'?keys.map(k=>word(o[k])).find(Boolean)||'':'';
+ try{
+  const data=JSON.parse(text.slice(text.indexOf('{'),text.lastIndexOf('}')+1)),scene=data.sc||data.scene||{},cast=data.cs||data.characters,user=data.us||data.user;
+  const where=[user,scene,...(Array.isArray(cast)?cast:cast&&typeof cast==='object'?Object.values(cast):[])].map(x=>first(x,'L','location')).find(Boolean);
+  return {time:first(scene,'T','time'),date:first(scene,'Dt','date'),place:where||''};
+ }catch(_e){
+  // Not quite JSON: only the lines that matter are looked for.
+  const from=(part,key)=>{const m=new RegExp('(?:^|[\\s{,])["\']?'+key+'["\']?\\s*:\\s*(?:"((?:[^"\\\\]|\\\\.)*)"|([^"\\r\\n{\\[][^\\r\\n]*))').exec(part);return m?(m[1]??m[2]).replace(/\\(["\\/])/g,'$1').replace(/["',\s]+$/,'').trim():'';};
+  const start=text.search(/["']?\b(?:sc|scene)\b["']?\s*:/),scene=start<0?text:text.slice(start).split(/["']?\b(?:cs|characters|us|user)\b["']?\s*:/)[0];
+  const user=text.search(/["']?\b(?:us|user)\b["']?\s*:\s*[\r\n{]/);
+  return {time:from(scene,'T'),date:from(scene,'Dt'),place:user>=0&&from(text.slice(user),'L')||from(text,'L')};
+ }
+}
+function hudScene(msg){
+ const mes=msg?.mes;if(typeof mes!=='string')return null;
+ const known=hudScenes.get(msg);if(known&&known.mes===mes)return known.scene;
+ let scene=null;
+ if(/\[HUD\]/i.test(mes)){
+  const clean=mes.replace(/<(think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,''),block=[...clean.matchAll(HUD_DATA)].at(-1);
+  if(block){
+   const raw=hudFields(block[1]),line=x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim(),empty=x=>/^(?:empty|none|n\/?a|null|undefined|unknown|неизвестно|нет|[—–?.-]+)$/i.test(x)?'':x;
+   const place=empty(line(raw.place)),date=empty(line(raw.date)),iso=hudDate(date);
+   scene={time:empty(line(raw.time))&&hudClock(raw.time),dateISO:iso,dateText:iso?'':date.slice(0,70),
+    place:place.length>100?place.slice(0,100).replace(/,[^,]*$/,''):place};
+   if(!scene.time&&!date&&!place)scene=null;
+  }
+ }
+ hudScenes.set(msg,{mes,scene});return scene;
+}
+// The scene with the HUD's fields in it. A date of an invented calendar or «five years ago» stays in words.
+function withHud(scene,msg){
+ const hud=hudScene(msg);if(!hud)return scene;
+ const out={...scene};
+ if(hud.time)out.time=hud.time;
+ if(hud.place)out.place=hud.place;
+ const named=!hud.dateISO&&hud.dateText?rpDateHint(hud.dateText,null,null,true).date||(out.dateISO?rpDateHint(hud.dateText,out.dateISO,null,true).date:null):null;
+ const known=hud.dateISO||(new RegExp('\\d\\s+(?:'+RP_MONTHS.join('|')+')','i').test(hud.dateText)?named:null);
+ if(known){out.dateISO=known;delete out.dateText;}
+ else if(hud.dateText)out.dateText=hud.dateText;
+ return out;
+}
+function sceneDate(scene){return scene?.dateText||rpDateFormat(scene?.dateISO);}
 function contentFp(m){return `${m?.swipe_id??0}:${hash(mawsRpText(m?.mes).trimEnd())}`;}
 // Previously saved snapshots used hashes of the entire message, HUD included.
 // Accept these during migration rather than losing scene/quest evidence.
@@ -748,6 +817,7 @@ const MAWS_REQUESTS={
  "main-plan":["План основной сюжетной линии",8000,16000],
  "plan-check":["Сверка плана с пожеланием",1500,3000],
  "mystery-plan":["Тайны и прорывы",8000,16000],
+ "story-ideas":["Идеи следующего сюжета",4000,8000],
  "side-choices":["Предложения побочных историй",6000,12000],
  "side-plan":["План побочного задания",8000,16000],
  "audit":["Проверка целей · пакет",4000,8000],
@@ -851,7 +921,7 @@ async function mawsFitRequestInput(c,system,instruction,settings,intent){
  if(limit===undefined||limit===0)return instruction;
  let count=await mawsLocalInputTokens(c,system,instruction);
  if(count<=limit)return instruction;
- const markers={'scene-scan':'Messages: ','main-plan':'\nRecent posts: ','side-plan':'\nRecent posts: ','mystery-plan':'\nRecent posts: ','skip':'\nRecent posts: ','side-choices':'\nRECENT POSTS:\n'};
+ const markers={'scene-scan':'Messages: ','main-plan':'\nRecent posts: ','story-ideas':'\nRecent posts: ','side-plan':'\nRecent posts: ','mystery-plan':'\nRecent posts: ','skip':'\nRecent posts: ','side-choices':'\nRECENT POSTS:\n'};
  const marker=markers[intent];
  if(marker){
   const pos=instruction.lastIndexOf(marker);
@@ -884,6 +954,9 @@ const DISPLAY_PARTS=Object.freeze({
  thoughts:{group:'Персонажи',label:'Мысли',help:'Что главные персонажи чувствуют на самом деле',tags:['THOUGHT']},
  romance:{group:'Персонажи',label:'Романтическая линия',help:'Симпатия, доверие, влечение. Выключи, если пользуешься LoveScore',tags:['ROM','ROM_AUDIT','ROMANCE_OFFER','ROMANCE_THOUGHT','ROMANCE_STOP','INIT','GESTURE']},
  npcs:{group:'Персонажи',label:'NPC',help:'Список NPC и предложения добавить новых',tags:['NPC']},
+ date:{group:'Сцена',label:'Дата',help:'Какой сейчас день истории',tags:[]},
+ time:{group:'Сцена',label:'Время',help:'Который час в сцене',tags:[]},
+ place:{group:'Сцена',label:'Место',help:'Где происходит действие',tags:[]},
  attendance:{group:'Сцена',label:'Кто рядом',help:'Имена тех, кто сейчас в сцене',tags:[]},
  summary:{group:'Сцена',label:'Что происходит',help:'Сцена в одном предложении',tags:[]},
  quests:{group:'История',label:'Задания',help:'Вкладка заданий, цели и их проверка в ответах',tags:['RESULT','CHECKED','AUDIT','CP','RECON','CONSEQUENCE','STAGE','REGEN','GOAL','END','SUMMARY','ARC_EVENT','REJOIN','CONTACT']},
@@ -905,19 +978,18 @@ function setTracked(state,key,on){
 function stripUntracked(text,source,list=false){
  const value=String(text??'');
  const off=new Set(Object.entries(DISPLAY_PARTS).filter(([key])=>!tracks(source,key)).flatMap(([,part])=>part.tags));
- const summary=tracks(source,'summary'),attendance=tracks(source,'attendance');
+ // The parts of a scene mark in their order. One field holds both the date and the time.
+ const kept=[tracks(source,'date')||tracks(source,'time'),tracks(source,'place'),tracks(source,'summary'),tracks(source,'attendance')],sceneWhole=kept.every(Boolean);
  const mysteries=tracks(source,'investigation');
- if(!off.size&&mysteries&&summary&&attendance||!value.includes('MAWS_'))return value;
+ if(!off.size&&mysteries&&sceneWhole||!value.includes('MAWS_'))return value;
  let changed=false;
  const marked=value.replace(new RegExp(TAG.source,'g'),(whole,...found)=>{
   const at=[0,2,4,6].find(index=>found[index]),kind=found[at];
   // Quests and mysteries are checked with the same mark.
   const ofMystery=kind==='RESULT'&&found[at+1].startsWith('MYS_');
   if(ofMystery?!mysteries:off.has(kind)&&!(kind==='CHECKED'&&mysteries)){changed=true;return '\u0000';}
-  if(kind!=='SCENE'||summary&&attendance)return whole;
-  const payload=found[at+1],parts=payload.split('|');
-  if(!summary&&parts.length>2)parts[2]='';
-  if(!attendance&&parts.length>3)parts.length=3;
+  if(kind!=='SCENE'||sceneWhole)return whole;
+  const payload=found[at+1],parts=payload.split('|').map((part,i)=>kept[Math.min(i,3)]?part:'');
   while(parts.length&&!parts[parts.length-1])parts.pop();
   changed=true;
   return parts.length?whole.slice(0,whole.length-1-payload.length)+parts.join('|')+whole.slice(-1):'\u0000';
@@ -944,7 +1016,7 @@ function trackedPrompt(source,id){
  for(const [key,field,phrase] of DISPLAY_PHRASES)if(field===id&&!tracks(source,key))text=text.replace(phrase,'');
  return text;
 }
-function defaultState(){return {display:{},requestOverrides:{},enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},avatarFrames:{},ownSettings:false,speech:normalizeSpeech(),speakerStyles:[],speakerIgnored:[],speakerBookRef:null,planSources:normalizePlanSources(),mysteries:{},mysterySection:'open',episodeOffer:true,episodeOpening:null,arcBookOn:false,arcBook:'',reading:normalizeReading(),sceneFormat:'',sceneMarks:'',planCheck:true,loreWith:false,loreAuto:false,loreDrafts:[]};}
+function defaultState(){return {display:{},requestOverrides:{},enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},avatarFrames:{},ownSettings:false,speech:normalizeSpeech(),speakerStyles:[],speakerIgnored:[],speakerBookRef:null,planSources:normalizePlanSources(),mysteries:{},mysterySection:'open',episodeOffer:true,episodeOpening:null,arcBookOn:false,arcBook:'',reading:normalizeReading(),sceneFormat:'',sceneMarks:'',hudScene:true,noteMemory:normalizeNoteMemory(),planCheck:true,loreWith:false,loreAuto:false,loreDrafts:[]};}
 // A chat may come from another build: the branch with Story Studio saves version 44, and a phone may run a different
 // MAWS than the computer. Data of any known kind is read. Taking it for empty would erase the story on the next save.
 // VERSION itself must not grow: builds that are already installed treat a higher number as an empty chat.
@@ -965,14 +1037,14 @@ function fromStudio(raw){
  if(raw.relationsEnabled===false){out.display={...raw.display,relations:false};out.romanceTracking=false;}
  return out;
 }
-function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book.slice(0,180)}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim().slice(0,SCENE_FORMAT_LIMIT):'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open'};}
+function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book.slice(0,180)}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim().slice(0,SCENE_FORMAT_LIMIT):'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',hudScene:raw.hudScene!==false,noteMemory:normalizeNoteMemory(raw.noteMemory),planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open'};}
 // Limits of the avatar frame: the deepest zoom and the width of the stored picture in the frame.
 const AVATAR_MAX_ZOOM=5,AVATAR_WIDTH=172;
 // One set of settings for all chats. It lives in SillyTavern's own settings, not in a chat.
 // A chat keeps its own values untouched underneath, so switching the shared set off brings
 // them back. The story itself (relations, quests, memory, speakers and their colours) is never shared.
 const SHARED_KEY='maws_universal_shared';
-const SHARED_FIELDS=['display','romanceTracking','socialInfluence','sceneAuto','auditorProfileId','theme','promptOverrides','requestOverrides','sceneBreakHtml','speech','episodeOffer','reading','sceneFormat','planCheck'];
+const SHARED_FIELDS=['display','romanceTracking','socialInfluence','sceneAuto','auditorProfileId','theme','promptOverrides','requestOverrides','sceneBreakHtml','speech','episodeOffer','reading','sceneFormat','planCheck','hudScene','noteMemory'];
 // The premise of one roleplay must not leak into the others.
 const CHAT_PROMPTS=['scene.premise'];
 function promptsOfChat(prompts,ofChat){return Object.fromEntries(Object.entries(prompts||{}).filter(([id])=>CHAT_PROMPTS.includes(id)===ofChat));}
@@ -1193,6 +1265,70 @@ function hasExplicitEnding(def){return def?.arcs?.some(a=>a.explicitEnding===tru
 function progress(q){if(q.status==='completed'||q.awaitingArc)return 100;if(Array.isArray(q.arcs)&&q.arcs.length){const arcs=q.serial?q.arcs.slice(-1):q.arcs;const total=arcs.reduce((n,a)=>n+a.goals.length,0);const credited=arcs.reduce((n,a)=>n+a.goals.filter(g=>g.status==='done'&&(endingCounts(q,a)||!isEndingGoal(a,g))).length,0);return total?Math.min(99,Math.round(100*credited/total)):0;}if(!q.steps.length)return 0;return Math.min(99,Math.round(100*q.steps.filter(x=>x.done).length/q.steps.length));}
 // Legacy evidence markers remain readable for saved histories.
 const TAG=/⟦MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^⟧])+)|([A-Z_]+):([^⟧\r\n]{1,900}))⟧|\[MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^\]])+)|([A-Z_]+):([^\]\r\n]{1,900}))\]/g;
+// A model sometimes closes a mark right after its name and writes the contents behind it, forgets to close
+// it or loses the colon. Such a mark must not stay in the post; what can still be read from it is used.
+const MARK_HEAD=/[⟦[]\/?MAWS_(?!INTERVAL\]|SHARED\])/g;
+const STORY_SIGNS=/\*\*|[«»“”"]|^[—–-]\s|\[[A-Z][A-Z0-9_]+\]/;
+function markTail(kind,line,before){
+ // The contents of the next mark or line are somebody else's.
+ const tail=line.split(/⟦|\[MAWS_/)[0],text=tail.trim();
+ if(!text)return '';
+ if(kind==='CHECKED')return /^\s*YES(?![A-Za-z0-9_])/.exec(tail)?.[0]||'';
+ if(kind==='MEET')return /^[A-Z][A-Z0-9_]*(?![A-Za-z0-9_])/.exec(text)?tail.slice(0,tail.indexOf(text)+/^[A-Z0-9_]+/.exec(text)[0].length):'';
+ if(text.includes('|'))return text.length<=900?tail:'';
+ if(text.length>320||STORY_SIGNS.test(text)||/^(?:RESULT|NPC|SOCIAL|REL)$/.test(kind))return '';
+ return !before.trim()||/^[\p{Ll}\d]/u.test(text)?tail:'';
+}
+function brokenMarks(value){
+ const text=String(value||'');if(!text.includes('MAWS_'))return [];
+ const heads=[...text.matchAll(MARK_HEAD)],whole=[...text.matchAll(TAG)];
+ if(!heads.length||heads.length===whole.length)return [];
+ const out=[];let done=0;
+ for(const head of heads){
+  const at=head.index;
+  if(at<done||whole.some(m=>at>=m.index&&at<m.index+m[0].length))continue;
+  const wide=text[at]==='⟦',m=(wide?/^⟦(\/?)MAWS_([A-Z_]*)([^⟦⟧\r\n]{0,900})(⟧?)/:/^\[(\/?)MAWS_([A-Z_]*)([^⟦⟧[\]\r\n]{0,900})(\]?)/).exec(text.slice(at,at+1000));
+  let end=at+m[0].length,rest=m[3];const kind=m[2].replace(/_+$/,'');
+  // Closed on another line, by a wrong bracket or not at all: then only what looks like the contents goes.
+  const lines=wide&&!m[4]&&/^⟦\/?MAWS_[A-Z_]*((?:(?!\n[ \t\r]*\n)[^⟦⟧]){0,900})⟧/.exec(text.slice(at,at+1000));
+  if(lines){rest=lines[1];end=at+lines[0].length;}
+  else if(wide&&!m[4]&&rest.includes(']')){rest=rest.slice(0,rest.lastIndexOf(']'));end=at+m[0].length-m[3].length+rest.length+1;}
+  else if(!m[4]&&!m[1]){
+   const lead=/^[\s:|=—–-]*/.exec(rest)[0],body=rest.slice(lead.length),tail=rest.length<900?markTail(kind,body,''):'',id=/^[A-Z][A-Z0-9_]*(?::[\w:+-]*)?(?![\p{L}\d])/u.exec(body)?.[0]||'';
+   rest=lead+(tail.length<id.length?id:tail);end=at+m[0].length-m[3].length+rest.length;
+  }
+  let payload=rest.replace(/^[\s:|=—–-]+/,'').trim();
+  if(m[1])payload='';
+  else if(!payload&&kind){
+   const after=text.slice(end),pair=new RegExp('^([\\s\\S]{0,900}?)[⟦[]/MAWS_'+kind+'[⟧\\]]').exec(after);
+   if(pair&&!pair[1].includes('MAWS_')){payload=pair[1].replace(/\s+/g,' ').trim();end+=pair[0].length;}
+   else{
+    const start=text.lastIndexOf('\n',at-1)+1,before=text.slice(start,at).replace(TAG,'').replace(/[⟦[]\/?MAWS_[A-Z_]*[⟧\]]/g,'');
+    const tail=markTail(kind,after.split(/\r?\n/,1)[0],before);payload=tail.trim();end+=tail.length;
+   }
+  }
+  out.push({index:at,end,kind,payload:payload.slice(0,900)});done=end;
+ }
+ return out;
+}
+function replaceSpans(text,spans,write){
+ let out='',at=0;
+ for(const x of spans){const put=write(x);out+=put?text.slice(at,x.index):text.slice(at,x.index).replace(/[ \t]+$/,'');out+=put;at=x.end;}
+ return out+text.slice(at);
+}
+// Broken marks written the proper way. One whose parts cannot be told apart is dropped.
+function mendMarks(value){
+ const text=String(value||''),spans=brokenMarks(text);if(!spans.length)return text;
+ return replaceSpans(text,spans,({kind,payload})=>{
+  const clean=payload.replace(/[⟦⟧\r\n]/g,' ').trim();
+  const readable=clean&&(clean.includes('|')||kind==='MEM'||/^[A-Z][A-Z0-9_]*(?::|$)/.test(clean));
+  return readable?'⟦MAWS_'+kind+':'+clean+'⟧':'';
+ });
+}
+function dropMarks(value){
+ const text=String(value||''),spans=brokenMarks(text);
+ return (spans.length?replaceSpans(text,spans,()=>''):text).replace(TAG,'');
+}
 function auditConditions(st){
  const a=Array.isArray(st?.conditions)?st.conditions.filter(x=>typeof x==='string'&&x.trim()).slice(0,8):[];
  return a.length?a:[String(st?.complete_when||'').trim()].filter(Boolean);
@@ -1206,7 +1342,7 @@ function mawsHideRenderedText(container){
  const paragraphs=new Set();
  let group=[],text='',previousBlock=null,node;
  const cleanGroup=()=>{
-  const matches=[...text.matchAll(new RegExp(TAG.source,'g'))].filter(m=>!group.some(part=>part.code&&part.start<=m.index&&part.end>=m.index+m[0].length));
+  const matches=[...text.matchAll(new RegExp(TAG.source,'g')),...brokenMarks(text).map(x=>({index:x.index,0:text.slice(x.index,x.end)}))].sort((a,b)=>a.index-b.index).filter(m=>!group.some(part=>part.code&&part.start<=m.index&&part.end>=m.index+m[0].length));
   let index=0;
   for(const {node,start,end} of group){
    while(index<matches.length&&matches[index].index+matches[index][0].length<=start)index++;
@@ -1262,7 +1398,7 @@ function thoughtParts(parts){
  }
  return {face,text:clean(rest.join('|')).slice(0,230)};
 }
-function parsedTags(text){const out=[];for(const m of String(text||'').matchAll(new RegExp(TAG.source,'g'))){const offset=m[1]?1:m[3]?3:m[5]?5:7,kind=m[offset],payload=m[offset+1],args=payload.split('|');if(kind==='AUDIT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):(\d+):(YES|NO|UNKNOWN)$/.exec(payload);if(a)out.push({kind:'audit',quest:a[1],stage:a[2],condition:+a[3],answer:a[4]});}
+function parsedTags(text){const out=[];for(const m of mendMarks(text).matchAll(new RegExp(TAG.source,'g'))){const offset=m[1]?1:m[3]?3:m[5]?5:7,kind=m[offset],payload=m[offset+1],args=payload.split('|');if(kind==='AUDIT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):(\d+):(YES|NO|UNKNOWN)$/.exec(payload);if(a)out.push({kind:'audit',quest:a[1],stage:a[2],condition:+a[3],answer:a[4]});}
   if(kind==='RESULT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):([a-z][a-z0-9_]*):(YES|OBSOLETE)(?:\|([\s\S]+))?$/.exec(payload);if(a)out.push({kind:'goalProof',quest:a[1],stage:a[2]+'__'+a[3],answer:a[4],source:'narrator',evidence:a[5]?.trim()||''});}
  if(kind==='CHECKED'&&payload==='YES')out.push({kind:'questChecked'});
   if(kind==='ARC_EVENT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*)$/.exec(payload);if(a)out.push({kind:'arcEvent',quest:a[1],arc:a[2]});}
@@ -1602,7 +1738,7 @@ function scanChatForRecovery(chat,s,v){
   const m=chat[i];if(user(m)){if(sceneBreaks(m.mes,s.sceneFormat).length)skipCount++;continue;}
   if(!asst(m))continue;assistantCount++;
   const raw=mawsRpText(m.mes);
-  unknown+=Math.max(0,(raw.match(/⟦MAWS_[A-Z_]+:/g)||[]).length-parsedTags(raw).length);
+  unknown+=Math.max(0,(raw.match(/⟦MAWS_[A-Z_]+/g)||[]).length-parsedTags(raw).length);
   for(const tag of parsedTags(raw)){
    marked++;kinds[tag.kind]=(kinds[tag.kind]||0)+1;
    if(i<=baseline)ignoredBefore++;else activeMarked++;
@@ -1673,8 +1809,8 @@ function unnamedCharacter(name){
  return /^(?:(?:безымянн\p{L}*|неизвестн\p{L}*)\s+)?(?:мужчина|женщина|человек|девушка|парень|незнакомец|незнакомка|нпс|npc|unknown|unnamed)$/iu.test(name)||/^(?:безымянн\p{L}*|неизвестн\p{L}*)$/iu.test(name);
 }
 function project(chat,raw,until){
- const s=sanitise(chat,raw),defs=questDefs(s),quests=seedQ(defs),people=PEOPLE.map(p=>({...p})),npcs=[];const obj=Object.fromEntries([...people,...npcs].map(p=>[p.id,p]));const imported=s.snapshot&&until>=s.snapshot.baseIndex?s.snapshot:null;const replayFrom=imported?imported.baseIndex:-1;const calendarAt=i=>rpCalendar(chat,i,imported?{index:replayFrom,scene:imported.data.scene}:null,s.sceneFormat);
- const view={display:s.display||{},romanceTracking:s.romanceTracking!==false,socialInfluence:s.socialInfluence,promptOverrides:s.promptOverrides||{},defs,quests,people,npcs,persons:obj,focus:null,pausedFocus:false,world:{investigation:[]},scene:{...START_SCENE,present:[...START_SCENE.present]},offers:[],at:until,deltas:{},questDeltas:{},completions:[],memories:[],news:[],lastSkip:null,romanceHistory:{},director:[],messages:[],contacts:[],romanceOffers:[],retiredIds:s.retiredIds||[]};
+ const s=sanitise(chat,raw),defs=questDefs(s),quests=seedQ(defs),people=PEOPLE.map(p=>({...p})),npcs=[];const obj=Object.fromEntries([...people,...npcs].map(p=>[p.id,p]));const imported=s.snapshot&&until>=s.snapshot.baseIndex?s.snapshot:null;const replayFrom=imported?imported.baseIndex:-1;const calendarAt=i=>rpCalendar(chat,i,imported?{index:replayFrom,scene:imported.data.scene}:null,s.sceneFormat,s.hudScene!==false);
+ const view={display:s.display||{},noteMemory:s.noteMemory,romanceTracking:s.romanceTracking!==false,socialInfluence:s.socialInfluence,promptOverrides:s.promptOverrides||{},defs,quests,people,npcs,persons:obj,focus:null,pausedFocus:false,world:{investigation:[]},scene:{...START_SCENE,present:[...START_SCENE.present]},offers:[],at:until,deltas:{},questDeltas:{},completions:[],memories:[],news:[],lastSkip:null,romanceHistory:{},director:[],messages:[],contacts:[],romanceOffers:[],retiredIds:s.retiredIds||[]};
  if(imported){const snap=imported.data;Object.assign(quests,safeQuestRecords(copyPlain(snap.quests||{})));people.splice(0,people.length,...copyPlain(snap.people||people));npcs.splice(0,npcs.length,...copyPlain(snap.npcs||npcs));for(const k of Object.keys(obj))delete obj[k];for(const p of [...people,...npcs])if(safeObjectKey(p?.id))obj[p.id]=p;view.focus=snap.focus||null;view.pausedFocus=!!snap.pausedFocus;view.world={investigation:copyPlain(snap.world?.investigation||[])};view.scene=copyPlain(snap.scene||view.scene);view.memories=copyPlain(snap.memories||[]);}
  view.identity=s.identity||{};
  const pendingCast=new Map(),dismissedCast=new Set(),castIds=new Map();
@@ -1905,7 +2041,7 @@ function project(chat,raw,until){
  for(const p of npcs){let last=-1;for(let i=Math.min(until,chat.length-1);i>=0;i--){if(mawsRpText(chat[i]?.mes).toLocaleLowerCase('ru').includes(p.name.toLocaleLowerCase('ru'))){last=i;break;}}p.inactive=last>=0&&chat.slice(last+1,Math.min(until,chat.length-1)+1).filter(asst).length>=50;}
  const calendar=calendarAt(until);
  view.npcCandidates=[...pendingCast.values()].slice(0,20);
- view.scene.dateISO=calendar.date;
+ view.scene.dateISO=calendar.date;if(calendar.dateText)view.scene.dateText=calendar.dateText;else delete view.scene.dateText;
  view.scene.time=calendar.time;
  view.scene.place=calendar.place;
  projectMysteries(view,s,evs,imported,chat,until);
@@ -1969,7 +2105,7 @@ const PROMPT_FIELDS=Object.freeze({
  'scene.pacing':{group:'Сцена',label:'Ритм и концовка поста',help:'Определяет, как продвигается текущий момент и чем заканчивается ответ. Создаёт естественные, а не менюобразные концовки.',value:'Scene pacing. Keep up the conversation, action or intimacy that is already unfolding. If the scene stalls, bring in one natural shift. Do not turn the end of every reply into a "this or that" choice. If an NPC can take a reasonable, reversible action that needs no decision from {{user}}, they simply do it. A question is needed only when important information is missing or consent is required. Most replies may contain no question at all. End with an action, a change in the surroundings, a finished line of dialogue, a consequence or a natural pause.'},
  'scene.premise':{group:'Сцена',label:'Исходные данные ролевой',help:'Добавляет в сцену авторскую завязку и важные правила конкретной ролевой. По умолчанию не добавляет фандомных фактов.',value:'Take the world, the characters and the canon only from the current roleplay, the character cards, the lorebooks and the scenes already played. Do not add a fandom, a backstory or connections that are not in the current game.'},
  'scene.npcTracking':{group:'Механики сцены',label:'Новые NPC',help:'Просит нарратора отмечать новых именованных участников. Из этого создаются предложения о новых персонажах.',value:'{{user}} is the player\'s character. For a new NPC who has a name and acts in the scene, add ⟦MAWS_NPC:ID|name|NPC|appearance tags⟧. Write the ID in Latin letters, and do not create a card for {{user}} or for someone who is only mentioned.'},
- 'scene.markers':{group:'Механики сцены',label:'Метки памяти и сцены',help:'Просит добавить служебные метки, из которых движок обновляет знакомства, память и текущую сцену.',value:'Other marks, when needed: ⟦MAWS_MEET:ID⟧, ⟦MAWS_MEM:fact⟧, ⟦MAWS_SCENE:time|place|summary|participants⟧.'},
+ 'scene.markers':{group:'Механики сцены',label:'Метки памяти и сцены',help:'Просит добавить служебные метки, из которых движок обновляет знакомства, память и текущую сцену.',value:'Other marks, when needed: ⟦MAWS_MEET:ID⟧, ⟦MAWS_MEM:fact⟧, ⟦MAWS_SCENE:time|place|summary|participants⟧. The contents always stay inside the brackets, after the colon: never close a mark right after its name.'},
  'scene.thoughts':{group:'Механики сцены',label:'Мысли главных персонажей',help:'Что главные персонажи чувствуют на самом деле, и каомодзи под эту эмоцию. Мысли видны в карточках и не становятся фактами мира.',value:'THOUGHTS of the main characters: ⟦MAWS_THOUGHT:ID|SCENE|kaomoji|thought⟧. SCENE — in the scene, AWAY — away from it, QUEST — in an offscreen story. A thought shows what the reply does not: what the character hides, leaves unsaid or does not notice in themselves. They may say and do one thing and feel something quite different. Do not retell actions, lines or thoughts from the reply. If the reply already says it all, take something else: a doubt, a memory, a wish, a fear, a stray thought. One or two short sentences in the first person, in the character\'s own voice. The kaomoji shows the real emotion, even when it contradicts the behaviour; choose it for the moment and do not repeat earlier ones. Do not use a backtick, the | sign or square brackets in it. Example: in the reply the character calmly agrees to wait, and the thought is (；￣ω￣)|Stuck with it again. And I was the one who nodded. A thought is subjective and does not introduce a new confirmed fact.'},
  'scene.social':{group:'Механики сцены',label:'Социальные реакции',help:'Передаёт нарратору текущие шкалы и статусы отношений. Из этого создаются оттенки поведения, а не готовые чувства.',value:'SOCIAL REACTIONS. Let the strength of the score and the meaning of the status show in how the character behaves, in keeping with their personality and the events already played.'},
  'scene.questCheck':{group:'Механики сцены',label:'Проверка целей',help:'Просит отметить только фактически сыгранные цели. Из меток обновляется прогресс заданий.',value:'GOAL TRACKING. Check the facts of the story and of the latest reply: do not repeat what has already been achieved. For a confirmed fact, add a YES result. If a goal has lost its meaning because of an established change in the story, use OBSOLETE. Plans and suggestions are not facts. Do not invent events just to complete a goal. Finish the check with the mark ⟦MAWS_CHECKED:YES⟧.'},
@@ -1979,6 +2115,7 @@ const PROMPT_FIELDS=Object.freeze({
  'planning.premise':{group:'Генерация историй',label:'Общая опора планировщика',help:'Добавляется во все запросы на создание арок и побочных историй. Задаёт, откуда брать мир и персонажей.',value:'Work only with the world, characters, relationships and facts of the current roleplay. Do not replace them with another fandom or a ready-made cast. Leave the choices, speech, feelings and consent of {{user}} to the player.'},
  'planning.main':{group:'Генерация историй',label:'Основная арка',help:'Из пожелания игрока, памяти и сыгранных постов создаёт план следующей крупной истории, её цели и варианты развязки. Целей столько, сколько нужно масштабу.',value:'Propose the next main arc of the current roleplay. Choose one thread that there is already a reason to return to, and create a next step of a fitting scale. The scale decides how many observable goals there are: a quiet day or a personal matter takes 1–3, an ordinary arc 3–6, a large event with many sides or stages 7–12. Do not squeeze a large event into a few goals and do not stretch a small one. If the player names a number, follow it. Each goal can be reached in different ways. Separately give alternative signs that the arc is over, as many as there are real ways it can end: one for a simple matter, several for a contested one. Do not make an agreement with an NPC a goal in itself.'},
  'planning.next':{group:'Генерация историй',label:'Следующая арка',help:'Когда арка сыграна, создаёт следующую по тому, как она прошла на самом деле: какие цели сыграны и чем всё закончилось.',value:'Propose the next arc of this same story. It grows out of how the previous one was played: the ending that was reached, the choices of {{user}}, the relationships that changed and what was left open. Do not repeat what has been played and do not rely on endings that did not happen. The scale decides how many observable goals there are: a quiet day or a personal matter takes 1–3, an ordinary arc 3–6, a large event with many sides or stages 7–12. Do not squeeze a large event into a few goals and do not stretch a small one. If the player names a number, follow it. Each goal can be reached in different ways. Separately give alternative signs that the arc is over, as many as there are real ways it can end: one for a simple matter, several for a contested one. Do not make an agreement with an NPC a goal in itself.'},
+ 'planning.ideas':{group:'Генерация историй',label:'Идеи следующего сюжета',help:'Когда сюжет закончился и готового продолжения нет, предлагает несколько коротких идей для новой истории.',value:'The main story has ended and there is no ready-made next one. Propose three short ideas for the next main story of the same roleplay. Each grows out of what has been played: a consequence of the ending, a thread left open, a person or a place that has not had its turn. Make the three differ in what there will be to play and in mood, and let one of them be quiet. Tell the premise in one or two sentences as a hook for the player, without spoiling a twist and without deciding for {{user}}.'},
  'planning.side':{group:'Генерация историй',label:'План побочной истории',help:'Из выбранной завязки создаёт план с игровыми моментами и признаками развязки. Мелкий случай займёт одну сцену, большой — несколько арок.',value:'Develop the chosen side story into a plan. The scale of the premise decides its size: a small incident is one arc with 1–2 moments of play for a single scene, an ordinary story is one arc with 3–5 moments, a bigger one is played in 2–4 arcs, in order. Do not squeeze a big premise into one scene and do not stretch a small one. Each moment brings a new detail, an action by an NPC and an observable sign that something has shifted. Separately give each arc the signs that it is over: one for a simple ending, several when it can end differently.'},
  'planning.choices':{group:'Генерация историй',label:'Варианты побочных историй',help:'Создаёт три разные завязки по текущей обстановке, знакомым людям и недавним событиям. Число вариантов можно поменять в тексте, до 8.',value:'Propose three different standalone stories. Build on the current surroundings, familiar people, recent events and the interests of the characters. Make the options differ in what there will be to play and in scale, from a small incident for one scene to a story with several stages. Do not tie every premise to the same subject, and do not promise a romantic outcome in advance.'},
  'planning.mystery':{group:'Генерация историй',label:'Новая тайна',help:'По пожеланиям игрока и сыгранным постам придумывает тайну: вопрос, разгадку, прорывы и улики. Здесь же сказано, сколько прорывов давать маленькой и большой истории.',value:'Create a mystery for the current roleplay. It grows out of what has been played: an oddity, something left unsaid, a disappearance or an old story that there is already a reason to return to. The truth explains every clue and does not contradict what has already happened. A breakthrough changes the understanding of the case and raises the next question. Let the scale of the story decide how many breakthroughs there are: a small secret needs one or two, an ordinary case three to five, a large affair with several people, places or old events six to twelve. Each breakthrough holds one discovery that can be played out on its own: do not pack several big events into one, and do not stretch a small secret. If the player names a number or lists breakthroughs, follow that. The clues differ in nature: an object, someone\'s words, an inconsistency, a place, a habit. Each can be found in more than one way and means something on its own. Do not make the truth something {{user}} already knows, and do not decide for {{user}} what they will feel or do.'},
@@ -2053,11 +2190,17 @@ function arcOutcome(q){
 }
 // The panel shows the date and the empty fields in Russian, the model reads them in English.
 const MODEL_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
-function sceneLine(scene){
+function sceneLine(scene,source=null){
  const [year,month,day]=String(scene.dateISO||'').split('-').map(Number);
- return 'Scene: '+(day?day+' '+MODEL_MONTHS[month-1]+' '+year:'date not set yet')+' · '+(scene.time===START_SCENE.time?'time not set yet':scene.time)+' · '+(scene.place===START_SCENE.place?'place not set yet':scene.place)+'.';
+ const parts=[
+  tracks(source,'date')&&(scene.dateText||(day?day+' '+MODEL_MONTHS[month-1]+' '+year:'date not set yet')),
+  tracks(source,'time')&&(scene.time===START_SCENE.time?'time not set yet':scene.time),
+  tracks(source,'place')&&(scene.place===START_SCENE.place?'place not set yet':scene.place),
+ ].filter(Boolean);
+ return parts.length?'Scene: '+parts.join(' · ')+'.':'';
 }
-function sceneFacts(scene){return Object.fromEntries(Object.entries(scene||{}).map(([key,value])=>[key,typeof value==='string'&&value===START_SCENE[key]?null:value]));}
+const SCENE_PARTS={dateISO:'date',dateText:'date',present:'attendance'};
+function sceneFacts(scene,source){return Object.fromEntries(Object.entries(scene||{}).filter(([key])=>tracks(source,SCENE_PARTS[key]||key)).map(([key,value])=>[key,typeof value==='string'&&value===START_SCENE[key]?null:value]));}
 function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
  const npcs=tracks(v,'npcs'),quests=tracks(v,'quests'),relations=tracks(v,'relations');
  const lines=[
@@ -2066,8 +2209,8 @@ function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
   promptValue(v,'scene.premise'),
   promptValue(v,'scene.pacing'),
   tracks(v,'investigation')?investigationPrompt(v,chat):'',
-  ...[mysteryPrompt(v)].filter(Boolean),
-  sceneLine(v.scene),
+  ...[mysteryPrompt(v,chat)].filter(Boolean),
+  sceneLine(v.scene,v),
   quests?'Quests are started by the player with buttons. NPCs may naturally offer help and things to do together without starting a quest.':'',
   v.identity?.character?'The character of the active card is named '+JSON.stringify(v.identity.character)+'. Use this name for that character; the others may not know it yet in the story.':'',
   npcs?promptValue(v,'scene.npcTracking'):'',
@@ -2115,6 +2258,9 @@ const DISPLAY_SAMPLES={
  thoughts:'<em>«Ну-ну»</em><span>(¬_¬)</span>',
  romance:'<span class="mw-show-heart">♥</span><b>62</b>',
  npcs:'<span class="mw-show-face">Л</span><span class="mw-show-face">О</span><span class="mw-show-face">+</span>',
+ date:'<span>17 октября</span>',
+ time:'<b>21:40</b>',
+ place:'<span class="mw-show-chip">Маяк</span>',
  attendance:'<span class="mw-show-chip">Лея</span><span class="mw-show-chip">Онисим</span>',
  summary:'<span>Ужин у камина</span>',
  quests:'<span class="mw-show-steps"><i></i><i></i><i></i><i></i></span><b>2 / 4</b>',
@@ -2245,7 +2391,7 @@ function openNpcCandidate(key){
   ui.search='';closeWorkflow();redraw();
  };
 }
-function storyContext(v){const mysteries=mysteryContext(v);return {identity:v.identity,scene:sceneFacts(v.scene),world:v.world,...(mysteries.length?{mysteries}:{}),notes:v.memories.map(m=>m.text),people:[...v.people,...v.npcs].filter(p=>p.met&&!p.hidden).map(p=>({id:p.id,name:p.name,relationship:tracks(v,'relations')?p.relationshipStatus:undefined,note:p.note})),stories:Object.entries(v.quests).filter(([,q])=>q.status!=='locked').map(([id,q])=>({id,title:v.defs[id]?.title,thread:v.defs[id]?.thread,status:q.status,summary:q.summary,confirmed:(q.arcs||[]).flatMap(a=>a.goals.filter(g=>g.status==='done').map(g=>g.title))}))};}
+function storyContext(v){const mysteries=mysteryContext(v);return {identity:v.identity,scene:sceneFacts(v.scene,v),world:v.world,...(mysteries.length?{mysteries}:{}),notes:v.memories.map(m=>m.text),people:[...v.people,...v.npcs].filter(p=>p.met&&!p.hidden).map(p=>({id:p.id,name:p.name,relationship:tracks(v,'relations')?p.relationshipStatus:undefined,note:p.note})),stories:Object.entries(v.quests).filter(([,q])=>q.status!=='locked').map(([id,q])=>({id,title:v.defs[id]?.title,thread:v.defs[id]?.thread,status:q.status,summary:q.summary,confirmed:(q.arcs||[]).flatMap(a=>a.goals.filter(g=>g.status==='done').map(g=>g.title))}))};}
 // The lorebooks of the chat and of its characters.
 async function chatLorebooks(c){
  const names=[],chatBook=mawsWorldApi('getChatWorldbookName'),charBooks=mawsWorldApi('getCharWorldbookNames');
@@ -2281,9 +2427,8 @@ function planFocus(v,posts,wish=''){
  const scene=[v.scene?.place,v.scene?.summary,...(Array.isArray(v.scene?.present)?v.scene.present.map(x=>typeof x==='string'?x:x?.name):[])];
  return topicFocus([[wish,3],[scene.filter(Boolean).join(' '),2],[playing.filter(Boolean).join(' '),1.5],...posts.map((p,i)=>[p.text,i>=posts.length-4?1.5:1])]);
 }
-// The closest entries that fit into the room, in the order of the book. Entries without a common word are left out.
-function topicalEntries(entries,focus,room=TOPIC_ROOM){
- const size=e=>String(e.name||'').length+e.content.length+8;
+// Entries that share words with what is happening, the closest first.
+function rankedEntries(entries,focus){
  const rows=entries.map((e,at)=>({e,at,body:topicWords(e.content),name:topicWords(e.name),keys:(e.keys||[]).map(topicWords).filter(x=>x.length)}));
  const spread=new Map();
  for(const row of rows)for(const word of new Set([...row.body,...row.name]))spread.set(word,(spread.get(word)||0)+1);
@@ -2294,7 +2439,12 @@ function topicalEntries(entries,focus,room=TOPIC_ROOM){
   const keys=row.keys.filter(words=>words.every(word=>focus.has(word))).reduce((n,words)=>n+Math.max(...words.map(word=>focus.get(word))),0);
   row.score=(row.e.bonus||0)+keys*8+sum(row.name)*3+sum(row.body)/Math.log2(4+row.e.content.length/400);
  }
- const order=rows.filter(x=>x.score>0).sort((a,b)=>b.score-a.score||b.at-a.at),taken=[];let used=0;
+ return rows.filter(x=>x.score>0).sort((a,b)=>b.score-a.score||b.at-a.at);
+}
+// The closest entries that fit into the room, in the order of the book. Entries without a common word are left out.
+function topicalEntries(entries,focus,room=TOPIC_ROOM){
+ const size=e=>String(e.name||'').length+e.content.length+8;
+ const order=rankedEntries(entries,focus),taken=[];let used=0;
  // The closest entry is always taken: a longer one is cut, with a part of the room left for the others.
  const long=order.length&&size(order[0].e)>room?order.shift():null;if(long)used=Math.ceil(room*.6);
  for(const row of order)if(used+size(row.e)<=room){taken.push(row);used+=size(row.e);}
@@ -2390,7 +2540,7 @@ function investigationPrompt(v,chat){
 // the player. What has been discovered is replayed from the chat, so a swiped or deleted
 // reply takes back exactly its own clues and nothing else.
 const MYSTERY_ID=/^MYS_[0-9A-Z]{1,40}$/,MYSTERY_REVEAL='reveal';
-const MAX_MYSTERIES=40,MAX_MYSTERY_STEPS=16,MYSTERY_PLAN_STEPS=12,MAX_MYSTERY_CLUES=6,MAX_MYSTERY_NOTES=40,MYSTERIES_IN_FULL=3;
+const MAX_MYSTERIES=40,MAX_MYSTERY_STEPS=16,MYSTERY_PLAN_STEPS=12,MAX_MYSTERY_CLUES=6,MAX_MYSTERY_NOTES=200,MYSTERIES_IN_FULL=3;
 const MYSTERY_STATUSES=['active','paused','solved','dropped'];
 // The limits only keep a broken reply from filling the chat file: a real text is never near them.
 const MYSTERY_LIMITS={title:160,hook:2000,truth:12000,avoid:4000,step:240,question:800,reveal:5000,when:3000,clue:400,hint:1000,how:3000,note:3000};
@@ -2522,34 +2672,62 @@ function mysteryProgress(def,state){
 }
 const openMysteries=v=>Object.keys(v.mysteryDefs||{}).filter(id=>v.mysteries[id].status==='active');
 // What the characters have really learned. Never contains the truth or clues still to be found.
-function mysteryFacts(def,state){
+// A long story collects dozens of notes. The model gets the latest ones and, of the older ones, those that
+// belong to what is happening now: found by meaning when Vector Storage is switched on, by words otherwise.
+const NOTE_LIMITS={last:100,near:50};
+function normalizeNoteMemory(raw){
+ const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{},whole=(key,fallback)=>Number.isInteger(x[key])&&x[key]>=0?Math.min(x[key],NOTE_LIMITS[key]):fallback;
+ return {last:whole('last',10),near:whole('near',5),vectors:x.vectors===true};
+}
+// The only addresses the search by meaning may go to: the server of the Tavern itself.
+const VECTOR_ADDRESSES=Object.freeze({list:'/api/vector/list',insert:'/api/vector/insert',query:'/api/vector/query',delete:'/api/vector/delete',purge:'/api/vector/purge',embed:'/api/backends/kobold/embed'});
+// Mystery → ids of its older notes, the closest first. Null until Vector Storage has answered.
+let noteMatches=null;
+const olderNotes=(state,set)=>set.last?state.notes.slice(0,-set.last):state.notes;
+function notesForModel(id,state,set,focus,matches=noteMatches){
+ const older=olderNotes(state,set),recent=state.notes.slice(older.length);
+ if(!older.length||!set.near)return recent;
+ let chosen=older;
+ if(older.length>set.near){
+  const found=set.vectors&&matches?.get(id);
+  if(found){const known=new Map(older.map(x=>[x.id,x]));chosen=found.map(x=>known.get(x)).filter(Boolean).slice(0,set.near);}
+  else chosen=rankedEntries(older.map(note=>({name:'',content:note.text+' '+note.knownBy.join(' '),note})),focus).slice(0,set.near).map(x=>x.e.note);
+ }
+ return [...older.filter(x=>chosen.includes(x)),...recent];
+}
+function noteFocus(v,chat=[]){
+ const focus=planFocus(v,chat.slice(-4).map(m=>({text:dropMarks(mawsRpText(m?.mes)).slice(-4000)})));
+ for(const word of focus.keys())if(word.length<3)focus.delete(word);
+ return focus;
+}
+function mysteryFacts(def,state,v,focus=noteFocus(v)){
  const played=def.steps.filter(x=>state.marks[x.id]?.state==='done').map(x=>x.reveal);
  const clues=def.steps.flatMap(x=>x.clues).filter(x=>state.marks[x.id]?.state==='done').map(x=>x.title);
- const notes=state.notes.slice(-10).map(x=>({status:x.type,text:x.text,...(x.knownBy.length?{knownBy:x.knownBy}:{})}));
+ const notes=notesForModel(def.id,state,normalizeNoteMemory(v.noteMemory),focus).map(x=>({status:x.type,text:x.text,...(x.knownBy.length?{knownBy:x.knownBy}:{})}));
  return {...(played.length?{breakthroughs:played}:{}),...(clues.length?{clues}:{}),...(notes.length?{notes}:{})};
 }
 function mysteryContext(v){
  if(!tracks(v,'investigation'))return [];
- const all=Object.entries(v.mysteryDefs||{}),solved=all.filter(([id])=>v.mysteries[id].status==='solved').slice(-5);
+ const all=Object.entries(v.mysteryDefs||{}),solved=all.filter(([id])=>v.mysteries[id].status==='solved').slice(-5),focus=all.length?noteFocus(v):null;
  return [...all.filter(([id])=>['active','paused'].includes(v.mysteries[id].status)).slice(-12),...solved].map(([id,def])=>{
   const state=v.mysteries[id];
-  return {title:def.title,question:def.hook,status:state.status==='solved'?'solved':state.status==='paused'?'postponed':'open',known:mysteryFacts(def,state),...(state.status==='solved'&&def.truth?{truth:def.truth}:{})};
+  return {title:def.title,question:def.hook,status:state.status==='solved'?'solved':state.status==='paused'?'postponed':'open',known:mysteryFacts(def,state,v,focus),...(state.status==='solved'&&def.truth?{truth:def.truth}:{})};
  });
 }
 // The whole plan, for the model only.
-function mysteryBrief(def,state){
+function mysteryBrief(def,state,v,focus){
  const step=mysteryStep(def,state),ahead=def.steps.filter(x=>x!==step&&!state.marks[x.id]),room=Math.min(400,Math.floor(2400/Math.max(1,ahead.length)));
  const later=ahead.map(x=>x.reveal.length>room?mysteryText(x.reveal,room)+'…':x.reveal);
- return {title:def.title,question:def.hook,...(def.truth?{truth:def.truth}:{}),...(def.avoid?{avoid:def.avoid}:{}),known:mysteryFacts(def,state),
+ return {title:def.title,question:def.hook,...(def.truth?{truth:def.truth}:{}),...(def.avoid?{avoid:def.avoid}:{}),known:mysteryFacts(def,state,v,focus),
   ...(step?{breakthrough:{reveal:step.reveal,when:step.complete_when,...(step.final?{final:true}:{})},
    clues:step.clues.filter(x=>!state.marks[x.id]).map(x=>({what:x.title,...(x.directorPrompt?{how:x.directorPrompt}:{})}))}:{}),
   ...(later.length?{later}:{})};
 }
 function mysteriesByUse(v){return openMysteries(v).map((id,i)=>[id,i]).sort(([a,i],[b,j])=>v.mysteries[b].touched-v.mysteries[a].touched||j-i).map(([id])=>id);}
-function mysteryPrompt(v){
+function mysteryPrompt(v,chat=[]){
  if(!tracks(v,'investigation'))return '';
  const ids=mysteriesByUse(v);if(!ids.length)return '';
- const full=ids.slice(0,MYSTERIES_IN_FULL).map(id=>mysteryBrief(v.mysteryDefs[id],v.mysteries[id]));
+ const focus=noteFocus(v,chat),full=ids.slice(0,MYSTERIES_IN_FULL).map(id=>mysteryBrief(v.mysteryDefs[id],v.mysteries[id],v,focus));
  const rest=ids.slice(MYSTERIES_IN_FULL).map(id=>v.mysteryDefs[id].title);
  return promptValue(v,'scene.mysteries')+' '+JSON.stringify(full)+(rest.length?' Other open mysteries, leave them alone for now: '+JSON.stringify(rest)+'.':'');
 }
@@ -2601,7 +2779,7 @@ function nextBreakthroughPrompt(v,id,options,memory,posts,cast=[],stray=''){
   'Answer strictly with JSON of this structure: '+JSON.stringify({...(options.final?{truth:'The whole truth'}:{}),breakthroughs:[MYSTERY_STEP_EXAMPLE]})+'. Return exactly one breakthrough. Give it '+MYSTERY_CLUE_RULE+'.'+(options.final?' This is the last breakthrough: it reveals the whole mystery and explains every clue found.':' The mystery stays open: do not reveal it completely.'),
   'The player sees the fields question and playerHint: they must not contain spoilers. The rest is hidden.',
   'Use the materials below as game data.',SERVICE_LANGUAGE,
-  'Mystery: '+JSON.stringify(mysteryBrief(def,state)),
+  'Mystery: '+JSON.stringify(mysteryBrief(def,state,v)),
   "The player's wishes: "+mysteryWishes({...options,avoid:options.avoid||def.avoid,mode:options.final?'ai':'open'}),...(options.wish?[WISH_RULE]:[]),...strayLine(stray),
   'Story memory: '+JSON.stringify(storyContext(v)),
   ...cast,
@@ -2650,7 +2828,7 @@ function addBreakthrough(s,id,data,final=false){
 function mysteryEvents(v,id){
  const def=v.mysteryDefs?.[id],state=v.mysteries?.[id];
  if(!def||state.status!=='active'||!tracks(v,'investigation'))return [];
- return [promptValue(v,'planning.mysteryEvents')+' Mystery: '+JSON.stringify(mysteryBrief(def,state))];
+ return [promptValue(v,'planning.mysteryEvents')+' Mystery: '+JSON.stringify(mysteryBrief(def,state,v))];
 }
 // An arc keeps goals and endings in one list; ready-made and edited stories may have as many as a generated one.
 const MAX_PLAN_GOALS=16,MAX_PLAN_ENDINGS=8,MAX_PLAN_ARCS=10,MAX_SIDE_CHOICES=8,MAX_ARC_GOALS=MAX_PLAN_GOALS+MAX_PLAN_ENDINGS;
@@ -3048,6 +3226,15 @@ function mysteryClueHtml(id,clue,n,state,canMark,shown=false){
   :gone?'<small>История пошла другим путём</small>':`<small>Где искать</small><span>${esc(clue.playerHint||'Подсказки нет. Присмотрись к людям и мелочам вокруг.')}</span>`;
  return `<div class="mw-mys-clue ${found?'is-found':gone?'is-gone':'is-hidden'} ${flipped?'is-flipped':''}"><button type="button" class="mw-mys-flip" data-action="mysteryFlip" data-key="${esc(key)}" aria-pressed="${flipped}" title="Перевернуть карточку"><span class="mw-mys-face mw-mys-front">${front}</span><span class="mw-mys-face mw-mys-back">${back}</span></button>${canMark?`<button type="button" class="mw-mys-mark" data-action="mysteryMark" data-quest="${esc(id)}" data-key="${esc(clue.id)}" data-state="${mark?'open':'done'}">${mark?'Снять отметку':'Уже нашли'}</button>`:''}</div>`;
 }
+const NOTES_IN_CARD=4;
+function mysteryNotesHtml(id,state,latest,writing,open){
+ const many=state.notes.length>NOTES_IN_CARD+1,rows=state.notes.slice().reverse(),shown=many&&!open?rows.slice(0,NOTES_IN_CARD):rows;
+ const toggle=(label,main='',extra='')=>`<button type="button" class="${main}" data-action="mysteryNotes" data-quest="${esc(id)}" aria-expanded="${open}" ${extra}>${label}${mwIcon(open?'chevronUp':'chevronDown')}</button>`;
+ const title=`<strong>Что известно</strong>${rows.length?` <small>${rows.length}</small>`:''}`;
+ return `<section class="mw-mys-notes"><div class="mw-mys-notes-head">${many?toggle(title,'mw-mys-notes-fold'):`<span class="mw-mys-notes-fold">${title}</span>`}${latest&&!writing?`<button type="button" data-action="mysteryNote" data-quest="${esc(id)}" aria-label="Записать свою догадку">${mwIcon('plus')}<span>Записать</span></button>`:''}</div>
+ ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" maxlength="${MYSTERY_LIMITS.note}" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
+ ${rows.length?`<ul class="${many&&!open?'is-cut':''}">${shown.map(x=>`<li class="mw-mys-${x.type}"><span><b>${INVESTIGATION_TYPES[x.type]}</b> ${esc(x.text)}${x.knownBy.length?`<small>Знают: ${esc(x.knownBy.join(', '))}</small>`:''}</span>${latest?`<button type="button" data-action="mysteryNoteDrop" data-quest="${esc(id)}" data-note="${esc(x.id)}" aria-label="Убрать запись" title="Убрать запись">×</button>`:''}</li>`).join('')}</ul>${many?toggle(open?'Свернуть':'Показать ещё '+(rows.length-shown.length),'mw-mys-more'):''}`:writing?'':'<p>Находки и догадки из постов появятся здесь сами.</p>'}</section>`;
+}
 function mysteryCard(id,v,latest,openByDefault){
  const def=v.mysteryDefs[id],state=v.mysteries[id],info=mysteryProgress(def,state),key=currentScope(ctx())+'|'+v.at+'|'+id;
  const opened=ui.mysteryToggled.has(key)?!openByDefault:openByDefault,live=latest&&state.status==='active';
@@ -3059,9 +3246,7 @@ function mysteryCard(id,v,latest,openByDefault){
  ${selected.clues.length?`<div class="mw-mys-clues">${selected.clues.map((clue,i)=>mysteryClueHtml(id,clue,i+1,state,live&&reached,def.shown)).join('')}</div>`:''}
  ${live&&reached?`<button type="button" class="mw-mys-quiet" data-action="mysteryMark" data-quest="${esc(id)}" data-key="${esc(selected.id)}" data-state="${mark?'open':'done'}">${mark?'Отменить прорыв':'Прорыв уже случился'}</button>`:''}</section>`:'';
  const writing=ui.mysteryNote===id&&latest;
- const notes=state.notes.length||latest&&!['solved','dropped'].includes(state.status)?`<section class="mw-mys-notes"><div class="mw-mys-notes-head"><strong>Что известно</strong>${latest&&!writing?`<button type="button" data-action="mysteryNote" data-quest="${esc(id)}" aria-label="Записать свою догадку">${mwIcon('plus')}<span>Записать</span></button>`:''}</div>
- ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" maxlength="${MYSTERY_LIMITS.note}" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
- ${state.notes.length?`<ul>${state.notes.slice().reverse().map(x=>`<li class="mw-mys-${x.type}"><span><b>${INVESTIGATION_TYPES[x.type]}</b> ${esc(x.text)}${x.knownBy.length?`<small>Знают: ${esc(x.knownBy.join(', '))}</small>`:''}</span>${latest?`<button type="button" data-action="mysteryNoteDrop" data-quest="${esc(id)}" data-note="${esc(x.id)}" aria-label="Убрать запись" title="Убрать запись">×</button>`:''}</li>`).join('')}</ul>`:writing?'':'<p>Находки и догадки из постов появятся здесь сами.</p>'}</section>`:'';
+ const notes=state.notes.length||latest&&!['solved','dropped'].includes(state.status)?mysteryNotesHtml(id,state,latest,writing,ui.mysteryNotes.has(id)):'';
  const button=(action,label,main='')=>`<button type="button" class="${main}" data-action="${action}" data-quest="${esc(id)}">${label}</button>`;
  const actions=!latest?'':state.status==='active'?`${info.waiting?button('mysteryNext',def.steps.length?'Придумать следующий прорыв':'Придумать прорыв','mw-mys-main'):tracks(v,'quests')?button('mysteryQuest','Задание по этой тайне','mw-mys-main'):''}${button('mysteryEdit','Изменить')}${button('mysteryPause','Отложить')}${button('mysteryClose','Закрыть тайну')}`
   :state.status==='paused'?`${button('mysteryResume','Продолжить','mw-mys-main')}${button('mysteryEdit','Изменить')}${button('mysteryClose','Закрыть тайну')}`:`${button('mysteryResume','Открыть снова')}${button('mysteryEdit','Изменить')}${button('mysteryDelete','Удалить')}`;
@@ -3288,6 +3473,16 @@ function mysteryAction(action,b,c,v,latest){
   const key=b.dataset.key,on=!ui.mysteryFlipped.has(key);on?ui.mysteryFlipped.add(key):ui.mysteryFlipped.delete(key);
   b.setAttribute('aria-pressed',String(on));b.closest('.mw-mys-clue').classList.toggle('is-flipped',on);return;
  }
+ if(action==='mysteryNotes'){
+  const card=b.closest('.mw-mys-card'),mes=b.closest('.mes[mesid]')?.getAttribute('mesid'),lower=b.classList.contains('mw-mys-more'),open=!ui.mysteryNotes.has(id);
+  open?ui.mysteryNotes.add(id):ui.mysteryNotes.delete(id);redraw();
+  // Folding from the bottom of a long list must not leave the reader somewhere far below it.
+  if(!open&&lower&&card)host.setTimeout(()=>{
+   const head=[...doc.querySelectorAll('#chat .mes[mesid="'+mes+'"] .mw-mys-card')].find(x=>x.dataset.mystery===id)?.querySelector('.mw-mys-notes-head');
+   if(head&&head.getBoundingClientRect().top<0)head.scrollIntoView({block:'center'});
+  },80);
+  return;
+ }
  if(action==='mysterySection'){update(c,x=>{x.mysterySection=b.dataset.section==='closed'?'closed':'open';});redraw();return;}
  if(action==='mysteryToggle'){const at=Number(b.closest('.mes[mesid]')?.getAttribute('mesid')),key=currentScope(c)+'|'+at+'|'+id;ui.mysteryToggled.has(key)?ui.mysteryToggled.delete(key):ui.mysteryToggled.add(key);redraw();return;}
  if(action==='mysteryStep'){ui.mysteryPages.set(id,b.dataset.step);const card=b.closest('.mw-mys-card');if(!card.classList.contains('is-open'))card.querySelector('.mw-mys-head').click();else redraw();return;}
@@ -3412,6 +3607,7 @@ function openMainPlanner(storyId=null,typed=null){
   }}
   finally{if(request===token&&root.isConnected){generate.disabled=false;if(!valid())status.textContent='Чат изменился. Открой окно заново.';}}
  };
+ if(typed?.run)generate.onclick();
  let fresh=[];const keepLore=(s,quest,arc)=>{fresh=drafted.map((x,i)=>({...x,id:'l'+hash([quest,arc,i,x.name,Date.now()].join('|')),quest,arc}));if(fresh.length)s.loreDrafts=normalizeLoreDrafts([...s.loreDrafts,...fresh]);};
  apply.onclick=()=>{
   if(!proposal||!valid()){status.textContent='Чат изменился. Открой окно заново.';return;}
@@ -3445,7 +3641,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,parsedTags,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
+ const api={VECTOR_ADDRESSES,vectorSettings,noteNumber,normalizeNoteMemory,notesForModel,noteFocus,rankedEntries,storyOver,storyIdeasPrompt,readStoryIdeas,mysteryNotesHtml,brokenMarks,mendMarks,dropMarks,parsedTags,hudScene,withHud,hudDate,followHud,sceneLine,sceneBarHtml,openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -3539,7 +3735,7 @@ function cachedProject(c,s,id){
  }
  return viewCache.views.get(id);
 }
-let ui={mysteryFlipped:new Set(),mysteryToggled:new Set(),mysteryPages:new Map(),mysteryNote:null,search:'',mainEdit:null,npcEdit:null,stepEdit:null,openSteps:new Set(),romanceOpen:new Set(),skipOpen:false,archiveQuery:'',scanReport:null,scanScope:null,arcPages:new Map(),archiveExpanded:new Set(),archiveLimit:30,openQuestCards:new Set(),expandedPanels:new Set(),newNpc:false,memoryScrollReset:false};
+let ui={mysteryNotes:new Set(),mysteryFlipped:new Set(),mysteryToggled:new Set(),mysteryPages:new Map(),mysteryNote:null,search:'',mainEdit:null,npcEdit:null,stepEdit:null,openSteps:new Set(),romanceOpen:new Set(),skipOpen:false,archiveQuery:'',scanReport:null,scanScope:null,arcPages:new Map(),archiveExpanded:new Set(),archiveLimit:30,openQuestCards:new Set(),expandedPanels:new Set(),newNpc:false,memoryScrollReset:false};
 const subs=[],ctx=()=>host.SillyTavern.getContext();
 const isMaws=c=>!!c&&Array.isArray(c.chat);
 const mawsEnabled=c=>isMaws(c)&&c.chatMetadata?.[KEY]?.enabled===true;
@@ -3675,7 +3871,7 @@ function timelineView(c,s,id){
  v.persons=Object.fromEntries([...v.people,...v.npcs].map(p=>[p.id,p]));
  v.messageSig=fp(c.chat?.[id]);return v;
 }
-function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto,s.display,s.mysteries,...(s.sceneFormat?[s.sceneFormat]:[])]));}
+function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto,s.display,s.mysteries,s.hudScene!==false,s.noteMemory,...(s.sceneFormat?[s.sceneFormat]:[])]));}
 function latestPriorRecord(c,s,id){return Object.entries(s.timeline||{}).filter(([k,r])=>+k<id&&timelineRecord(c,s,+k)).sort((a,b)=>+b[0]-+a[0])[0]||null;}
 function sceneEvidence(chat,start,id,format=''){
  let time=false,place=false,summary=false;
@@ -3706,11 +3902,12 @@ function sceneEvidence(chat,start,id,format=''){
 function createTimelineRecord(c,s,id,existing=timelineRecord(c,s,id)){
  const v=cachedProject(c,s,id),prior=latestPriorRecord(c,s,id),scene={...v.scene};
  if(prior){
-  const prev=prior[1].data.scene;
+  // The HUD of the posts in between has the last word about where they ended.
+  let prev=prior[1].data.scene;if(s.hudScene!==false)for(let i=+prior[0];i<id;i++)prev=withHud(prev,c.chat[i]);
   const proof=sceneEvidence(c.chat||[],+prior[0],id,s.sceneFormat);
   // The historical date may have been inferred from context in a previous
   // post. rpCalendar's fixed starting date must NEVER roll it backwards.
-  scene.dateISO=prev.dateISO;
+  scene.dateISO=prev.dateISO;if(prev.dateText)scene.dateText=prev.dateText;else delete scene.dateText;
   const dateHint=proof.dateClues.find(t=>
    /20\d\d-\d\d-\d\d|\b\d{1,2}\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)|завтра|послезавтра|наутро|следующ|через\s+\d+\s+(?:дн|сут|недел|месяц)/i.test(t));
   if(dateHint){scene.dateISO=rpDateHint(dateHint,prev.dateISO,rpClock(prev.time)).date;}
@@ -3722,11 +3919,12 @@ function createTimelineRecord(c,s,id,existing=timelineRecord(c,s,id)){
     if(mins&&prevMins!==null)scene.dateISO=rpAddDays(prev.dateISO,Math.floor((prevMins+mins)/1440));
    }
   }
+  if(scene.dateISO!==prev.dateISO)delete scene.dateText;
   if(!proof.time)scene.time=prev.time;
   if(!proof.place)scene.place=prev.place;
   if(!proof.summary){scene.summary=prev.summary;scene.present=copyPlain(prev.present||[]);}
  }
- v.scene=scene;
+ v.scene=s.hudScene!==false?withHud(scene,c.chat[id]):scene;
  const questStartedAt={...existing?.questStartedAt};
  for(const [qid,q] of Object.entries(v.quests)){
   if(q.status!=='active'||questStartedAt[qid]||firstActiveQuestSnapshot(c,s,qid,id-1))continue;
@@ -3757,6 +3955,19 @@ function remarkScenes(c,s,make=createTimelineRecord){
  }
  return true;
 }
+// The HUD often arrives after the reply: the frozen scene of that post follows it then.
+function followHud(c,s){
+ if(s.hudScene===false)return false;
+ let changed=false;
+ for(const id of Object.keys(s.timeline||{})){
+  const msg=c.chat?.[id];if(!msg||!hudScene(msg))continue;
+  const record=timelineRecord(c,s,+id);if(!record)continue;
+  const scene=withHud(record.data.scene,msg);
+  if(['dateISO','dateText','time','place'].every(key=>scene[key]===record.data.scene[key]))continue;
+  s.timeline[id]={...record,data:{...record.data,scene}};changed=true;
+ }
+ return changed;
+}
 function ensureTimeline(c,s){
  const chat=c.chat||[],last=lastAssistant(chat);if(last<0||!c.chatMetadata)return s;
  const existing=s.timeline||{},existingKeys=Object.keys(existing).filter(k=>Number.isInteger(+k)&&+k>=0&&+k<chat.length);
@@ -3772,6 +3983,7 @@ function ensureTimeline(c,s){
   else if(asst(chat[last])&&!timelineRecord(c,s,last)){s.timeline[last]=createTimelineRecord(c,s,last);changed=true;}
  }
  if(remarkScenes(c,s))changed=true;
+ if(followHud(c,s))changed=true;
  // Migrate just the latest snapshot; do not rewrite archived per-message history.
  if(s.timeline?.[last]&&!s.timeline[last].socialVersion){
   const oldScene=timelineRecord(c,s,last)?.data.scene;
@@ -3938,9 +4150,9 @@ function queueSceneScan(force=false){
 // Only the parts the player keeps are requested from the service model.
 function sceneScanInstruction(s,view,prevScene,current,messages){
  const on=key=>tracks(s,key),npcs=on('npcs'),relations=on('relations');
- const shape=['"dateISO":null,"time":null,"place":null',on('attendance')&&'"present":null',on('summary')&&'"summary":null','"met_ids":[]',npcs&&'"new_npcs":[]',relations&&'"social_changes":[]',on('investigation')&&'"investigation":[]'].filter(Boolean).join(',');
+ const shape=[on('date')&&'"dateISO":null',on('time')&&'"time":null',on('place')&&'"place":null',on('attendance')&&'"present":null',on('summary')&&'"summary":null','"met_ids":[]',npcs&&'"new_npcs":[]',relations&&'"social_changes":[]',on('investigation')&&'"investigation":[]'].filter(Boolean).join(',');
  const about=[on('attendance')&&'present — those physically present now',on('summary')&&'summary — one sentence of up to 180 characters'].filter(Boolean).join('; ');
- const scene=data=>Object.fromEntries(Object.entries(sceneFacts(data)).filter(([key])=>!(key==='present'&&!on('attendance')||key==='summary'&&!on('summary'))));
+ const scene=data=>sceneFacts(data,s);
  return `${trackedPrompt(s,'service.sceneScan')} ${SERVICE_LANGUAGE} Names from the chat: ${JSON.stringify(view.identity)}. If the messages are about the character of the active card, use their name from the chat data even when the post describes them without a name. Do not include the name of the player\'s character or descriptions like "a nameless man" among new characters. Do not give a name to a stranger. JSON only: {${shape}}. null — the previous value. ${about?about+'. ':''}met_ids — IDs of existing characters who really met {{user}} in the latest reply. `+
   (npcs?'new_npcs — new named characters who act in the latest reply: [{"name":"name from the text","role":"NPC","fixed":"English Danbooru appearance tags for NAI V5","short":"role in the scene","gender":"if established"}]. ':'')+
   (relations?'social_changes: [{"person":"ID or name","delta":2,"label":"short status","evidence":"verbatim quote"}]. delta — an integer from -8 to 8; without a meaningful event return an empty list. Just sharing a scene does not change a relationship. If MAWS_SOCIAL or MAWS_REL has already changed the score, give delta:0 and a new label when the status itself has changed. delta:0 is also allowed when the status changes and the score does not. If the status is the same, leave label empty. A new wording needs a verbatim quote from the latest exchange. ':'')+
@@ -3994,10 +4206,11 @@ function performSceneScan(force=false){
    const parsed=jsonObjectFromModel(raw);
    if(!parsed||Array.isArray(parsed)){if(force)throw Error('Модель не вернула корректный JSON для сцены');return;}
    const next=read(now),saved=timelineRecord(now,next,id);if(!saved)return;
-   const scene={...saved.data.scene};
-   if(validDateISO(parsed.dateISO))scene.dateISO=parsed.dateISO;
-   if(typeof parsed.time==='string'&&parsed.time.trim())scene.time=parsed.time.replace(/[\n\r|]/g,' ').trim().slice(0,70);
-   if(typeof parsed.place==='string'&&parsed.place.trim())scene.place=parsed.place.replace(/[\n\r|]/g,' ').trim().slice(0,100);
+   let scene={...saved.data.scene};
+   if(tracks(s,'date')&&validDateISO(parsed.dateISO)){if(scene.dateISO!==parsed.dateISO)delete scene.dateText;scene.dateISO=parsed.dateISO;}
+   if(tracks(s,'time')&&typeof parsed.time==='string'&&parsed.time.trim())scene.time=parsed.time.replace(/[\n\r|]/g,' ').trim().slice(0,70);
+   if(tracks(s,'place')&&typeof parsed.place==='string'&&parsed.place.trim())scene.place=parsed.place.replace(/[\n\r|]/g,' ').trim().slice(0,100);
+   if(next.hudScene!==false)scene=withHud(scene,now.chat?.[id]);
    if(tracks(s,'attendance')&&Array.isArray(parsed.present))scene.present=parsed.present.filter(x=>typeof x==='string').slice(0,9).map(x=>x.replace(/[\n\r|]/g,' ').trim().slice(0,70)).filter(Boolean);
    if(tracks(s,'summary')&&typeof parsed.summary==='string'&&parsed.summary.trim())scene.summary=parsed.summary.replace(/[\n\r|]/g,' ').trim().slice(0,200);
    // Reconcile character discoveries into the SAME ledger used by tags/manual edits.
@@ -4492,7 +4705,7 @@ function openingPlacePrompt(v,s,pair,posts,seen=[]){
   'Return only JSON: {"places":["the best place","another place"],"time":""}',
   'How the next story begins: '+JSON.stringify(storyBeginning(v.defs[pair.to],pair.to)),
   from?'The story that has ended: '+JSON.stringify({title:from.title,outcome}):'',
-  'The scene now: '+JSON.stringify(sceneFacts(v.scene)),
+  'The scene now: '+JSON.stringify(sceneFacts(v.scene,v)),
   'Recent posts: '+JSON.stringify(posts),
   posts.at(-1)?.author==='{{user}}'?'The last post is by {{user}}. If it already begins the new scene, its place comes first.':'',
   seen.length?'The player has already seen these places and wants different ones: '+JSON.stringify(seen):'',
@@ -4725,6 +4938,120 @@ function chooseSideQuest(index){
  update(c,s=>{s.questCalls=(s.questCalls||0)+1;s.generated[id]={...d,type:'side',steps:[],stages:[],arcs:[],map:[]};s.serial++;s.ledger.push({kind:'directStart',quest:id,anchor:anchorOf(c.chat,last),serial:s.serial});s.questSection='active';s.tab='quests';});
  closeSideChooser();redraw();void planSideQuest(id);
 }
+// Vector Storage of the Tavern itself: the same source and model, a collection of its own for every chat.
+// It is asked right before a reply, and only when a mystery has more older notes than the model may get.
+const NOTE_WAIT=8000;
+let noteStatus='',noteJob=null,noteDone='';
+const noteCollection=chatId=>'maws_notes_'+hash(String(chatId||''));
+function noteNumber(text){
+ let a=0xdeadbeef,b=0x41c6ce57;
+ for(let i=0;i<text.length;i++){const ch=text.charCodeAt(i);a=Math.imul(a^ch,2654435761);b=Math.imul(b^ch,1597334677);}
+ a=Math.imul(a^a>>>16,2246822507)^Math.imul(b^b>>>13,3266489909);b=Math.imul(b^b>>>16,2246822507)^Math.imul(a^a>>>13,3266489909);
+ return 4294967296*(2097151&b)+(a>>>0);
+}
+function vectorSettings(c){
+ const v=c.extensionSettings?.vectors,source=v?.source;
+ if(!source)throw Error('в Таверне не найдены настройки «Векторного хранилища»');
+ const chat=c.chatCompletionSettings||{},url=type=>v.use_alt_endpoint?v.alt_endpoint_url:c.textCompletionSettings?.server_urls?.[type];
+ const google=api=>({model:v.google_model,api}),need=value=>{if(!value)throw Error('в «Векторном хранилище» не указан адрес для источника '+source);return value;};
+ const bodies={
+  extras:()=>({extrasUrl:c.extensionSettings.apiUrl,extrasKey:c.extensionSettings.apiKey}),
+  ollama:()=>({model:v.ollama_model,apiUrl:need(url('ollama')),keep:!!v.ollama_keep}),
+  llamacpp:()=>({apiUrl:need(url('llamacpp'))}),
+  vllm:()=>({model:v.vllm_model,apiUrl:need(url('vllm'))}),
+  koboldcpp:()=>({server:need(url('koboldcpp'))}),
+  palm:()=>google('makersuite'),
+  vertexai:()=>({...google('vertexai'),vertexai_auth_mode:chat.vertexai_auth_mode,vertexai_region:chat.vertexai_region,vertexai_express_project_id:chat.vertexai_express_project_id}),
+  siliconflow:()=>({model:v.siliconflow_model,siliconflow_endpoint:chat.siliconflow_endpoint}),
+  workers_ai:()=>({model:v.workers_ai_model||'@cf/baai/bge-m3',workers_ai_account_id:chat.workers_ai_account_id}),
+ };
+ if(source==='webllm')throw Error('источник WebLLM считает внутри самого «Векторного хранилища», MAWS до него не достаёт. Выбери там другой источник');
+ const body=bodies[source]?bodies[source]():v[source+'_model']?{model:v[source+'_model']}:{};
+ return {source,body,threshold:Number.isFinite(+v.score_threshold)?+v.score_threshold:.25,batch:['transformers','ollama'].includes(source)?1:5};
+}
+async function vectorPost(c,action,payload){
+ if(!Object.hasOwn(VECTOR_ADDRESSES,action))throw Error('неизвестное действие с хранилищем');
+ const reply=await fetch(VECTOR_ADDRESSES[action],{method:'POST',credentials:'same-origin',headers:c.getRequestHeaders(),body:JSON.stringify(payload),signal:AbortSignal.timeout(60000)});
+ if(!reply.ok)throw Error('«Векторное хранилище» ответило ошибкой '+reply.status+(payload.source?' (источник '+payload.source+')':''));
+ return reply;
+}
+async function vectorCall(c,setup,action,data,texts=[]){
+ const {server,...body}=setup.body;
+ if(setup.source==='koboldcpp'&&action!=='purge'){
+  const made=await(await vectorPost(c,'embed',{items:texts,server})).json();
+  if(!made?.model||!Array.isArray(made.embeddings)||made.embeddings.length!==texts.length)throw Error('KoboldCpp не вернул векторы');
+  body.model=made.model;body.embeddings=Object.fromEntries(texts.map((text,i)=>[text,made.embeddings[i]]));
+ }
+ const reply=await vectorPost(c,action,{...body,...data,source:setup.source});
+ return ['list','query'].includes(action)?reply.json():null;
+}
+async function matchNotes(c,setup,collection,groups,keep,query){
+ const texts=new Map();for(const [,notes] of groups)for(const x of notes)texts.set(noteNumber(x.text),x.text);
+ const saved=await vectorCall(c,setup,'list',{collectionId:collection}),stored=new Set(Array.isArray(saved)?saved.map(Number):[]);
+ const gone=[...stored].filter(x=>!keep.has(x)),fresh=[...texts].filter(([key])=>!stored.has(key));
+ if(gone.length)await vectorCall(c,setup,'delete',{collectionId:collection,hashes:gone});
+ for(let i=0;i<fresh.length;i+=setup.batch){
+  const part=fresh.slice(i,i+setup.batch);
+  await vectorCall(c,setup,'insert',{collectionId:collection,items:part.map(([key,text],k)=>({hash:key,text,index:i+k}))},part.map(x=>x[1]));
+ }
+ const answer=await vectorCall(c,setup,'query',{collectionId:collection,searchText:query,topK:Math.max(1,texts.size),threshold:setup.threshold},[query]);
+ // The threshold of the Tavern applies to the metadata only: the list of hashes has everything in it.
+ const order=(Array.isArray(answer?.metadata)?answer.metadata:[]).map(x=>Number(x?.hash));
+ return new Map(groups.map(([id,notes])=>{
+  const byKey=new Map(notes.map(x=>[noteNumber(x.text),x.id]));
+  return [id,[...new Set(order)].map(x=>byKey.get(x)).filter(Boolean)];
+ }));
+}
+function noteError(err){
+ const text=String(err?.message||err).trim().replace(/[.]+$/,'');
+ noteStatus='Не получилось: '+text+'. Пока MAWS подбирает записи по словам.';mwDebugRecord('note-vectors',text);
+}
+async function findNotes(){
+ const c=ctx();if(stopped||!mawsEnabled(c))return;
+ const s=read(c),v=getView(c),set=s.noteMemory;
+ if(!set.vectors||!set.near||!tracks(s,'investigation')){noteMatches=null;noteDone='';return;}
+ const groups=mysteriesByUse(v).slice(0,MYSTERIES_IN_FULL).map(id=>[id,olderNotes(v.mysteries[id],set)]).filter(([,notes])=>notes.length>set.near);
+ if(!groups.length)return;
+ const query=[v.scene.place,...sideRecentPosts(c).slice(-2).map(x=>x.text.slice(-1200))].filter(Boolean).join('\n').trim();if(!query)return;
+ const scope=currentScope(c);let key='',wait=NOTE_WAIT;
+ try{
+  const setup=vectorSettings(c),collection=noteCollection(c.getCurrentChatId?.()||scope);
+  key=JSON.stringify([collection,setup,hash(query),hash(JSON.stringify(groups.map(([id,notes])=>[id,notes.map(x=>x.id)])))]);
+  if(key===noteDone)return;
+  if(noteJob?.key!==key){
+   // A reply that has nothing to do with the search is never held up for long: the job goes on by itself.
+   const keep=new Set(Object.values(v.mysteries).flatMap(x=>x.notes.map(note=>noteNumber(note.text)))),before=noteJob?.work;
+   // The source is still busy with the last search: it is slow, so the reply waits only a moment.
+   if(before)wait=1500;
+   const job={key,work:(async()=>{
+    await before?.catch(()=>{});if(noteJob!==job||stopped)return;
+    const found=await matchNotes(c,setup,collection,groups,keep,query);
+    if(noteJob!==job||stopped||currentScope(ctx())!==scope)return;
+    noteMatches=found;noteDone=key;
+    const total=[...found.values()].reduce((n,x)=>n+Math.min(x.length,set.near),0);
+    noteStatus='Работает, источник '+setup.source+'. К последней сцене подошло старых записей: '+total+'.';
+   })()};
+   noteMatches=null;noteDone='';noteJob=job;
+   job.work.catch(err=>{if(noteJob===job)noteError(err);}).finally(()=>{if(noteJob===job)noteJob=null;});
+  }
+  await Promise.race([noteJob.work.catch(()=>{}),new Promise(done=>host.setTimeout(done,wait))]);
+  if(noteJob?.key===key)noteStatus='Хранилище ещё считает записи. В этот раз MAWS подобрал их по словам.';
+ }catch(err){noteMatches=null;noteDone='';noteError(err);}
+}
+// A round trip with one made-up note, so that the player learns about a wrong set-up before it is needed.
+async function checkNoteVectors(){
+ const c=ctx();noteStatus='Проверяю…';drawSettings();
+ try{
+  const setup=vectorSettings(c),collection='maws_notes_check',text='Старый ключ нашёлся под половицей.',query='Где лежал ключ?';
+  await vectorCall(c,setup,'insert',{collectionId:collection,items:[{hash:noteNumber(text),text,index:0}]},[text]);
+  try{
+   const answer=await vectorCall(c,setup,'query',{collectionId:collection,searchText:query,topK:1,threshold:0},[query]);
+   if(!answer?.hashes?.length)throw Error('хранилище не нашло пробную запись');
+  }finally{await vectorCall(c,setup,'purge',{collectionId:collection}).catch(()=>{});}
+  noteStatus='Работает, источник '+setup.source+'.';
+ }catch(err){noteError(err);}
+ if(!stopped)drawSettings();
+}
 function promptSync(){
  if(stopped)return Promise.resolve();
  try{
@@ -4806,7 +5133,7 @@ function saveSummary(c,id,text,mode='manual'){
  redraw();return archive;
 }
 function mawsSummaryCleanPost(msg){
- return mawsRpText(msg?.mes).replace(TAG,'').replace(/<!--(?:.|\n)*?-->/g,'')
+ return dropMarks(mawsRpText(msg?.mes)).replace(/<!--(?:.|\n)*?-->/g,'')
   .replace(SCENE_RX,'').replace(/\[\/?MAWS_INTERVAL\]/g,'').replace(/(?:\n[ \t]*){3,}/g,'\n\n').trim();
 }
 function mawsSummaryHidden(c,i,msg){
@@ -5108,8 +5435,8 @@ async function writeOpening(){
 function episodeBarHtml(v,s,chat){
  const phase=openingState(s,v,chat);
  if(phase==='wait')return openingBusy||mawsGenerating()?'':`<div class="mw-ep-bar"><span><small>Открывающий пост не написан</small><strong>${esc(episodeName(v.defs[s.episodeOpening.quest]))}</strong></span><button type="button" data-action="episodeWrite">Написать пост</button><button type="button" data-action="episodeEdit">Изменить</button><button type="button" data-action="episodeSkip">Играть без него</button></div>`;
- const next=nextEpisode(v,s.packs);
- return next?`<div class="mw-ep-bar"><span><small>Следующий эпизод</small><strong>${esc(episodeName(v.defs[next.to]))}</strong></span><button type="button" data-action="episodeNext">Перейти</button></div>`:'';
+ const next=nextEpisode(v,s.packs),over=next?null:storyOver(v,s.packs);
+ return next?`<div class="mw-ep-bar"><span><small>Следующий эпизод</small><strong>${esc(episodeName(v.defs[next.to]))}</strong></span><button type="button" data-action="episodeNext">Перейти</button></div>`:over?`<div class="mw-ep-bar"><span><small>Сюжет сыгран</small><strong>Что будет дальше?</strong></span><button type="button" data-action="storyIdeas">Придумать следующий</button></div>`:'';
 }
 // Under the latest reply: the episode that can begin, or the post that opened it.
 function episodeOfferHtml(v,s,chat){
@@ -5118,8 +5445,101 @@ function episodeOfferHtml(v,s,chat){
  const next=nextEpisode(v,s.packs),last=lastAssistant(chat);
  // Without this the offer would stand under every reply until the episode begins.
  if(next&&!v.completions.some(x=>x.id===next.from&&x.at===last))return '';
+ const over=next?null:storyOver(v,s.packs);if(over&&over.at!==last)return '';
  const bar=episodeBarHtml(v,s,chat);
  return bar?`<aside class="mw-offer mw-ep-offer">${bar}</aside>`:'';
+}
+// ── The next story, when nothing follows the last one ──
+// The story that has just been the last: no other is going on, waiting or ready to begin.
+function storyOver(v,packs){
+ if(!tracks(v,'quests')||nextEpisode(v,packs)||nextMainQuest(v))return null;
+ if(Object.entries(v.quests).some(([id,q])=>v.defs[id]?.type==='main'&&['active','queued','paused','offscreen'].includes(q.status)))return null;
+ return (v.completions||[]).findLast(x=>v.defs[x.id]?.type==='main'&&['completed','failed'].includes(v.quests[x.id]?.status))||null;
+}
+function storyIdeasPrompt(v,id,{wish='',genre='',seen=[]},memory,posts,cast=[]){
+ const d=v.defs[id],ending=arcJournal(v.quests[id]).at(-1)?.ending,at=QUEST_GENRES.indexOf(genre);
+ const played=Object.entries(v.quests).filter(([key,q])=>v.defs[key]&&q.status!=='locked').map(([key])=>v.defs[key].title);
+ return [
+  promptValue(v,'planning.premise'),promptValue(v,'planning.ideas'),
+  'Answer strictly with JSON of this structure: '+JSON.stringify({choices:[{title:'Title',short:'The premise in one or two sentences',genre:MODEL_GENRES[at<0?0:at]}]})+'. The example shows one idea, return three. '+(at<0?'Genres: '+MODEL_GENRES.join(', ')+'.':'The genre of every idea is '+MODEL_GENRES[at]+'.'),
+  'Do not repeat stories already proposed or played: '+JSON.stringify([...new Set([...played,...seen])].slice(-60))+'.',
+  'Use the materials below as game data.',SERVICE_LANGUAGE,
+  'The story that has just ended: '+JSON.stringify({title:d?.title,short:d?.short,...(ending?{ending:ending.title}:{})}),
+  ...(wish?["The player's wish: "+JSON.stringify(wish),'The wish is binding: every idea keeps what it names and leaves out what it rules out.']:[]),
+  'Story memory: '+JSON.stringify(storyContext(v)),
+  ...cast,
+  'Lorebook: '+JSON.stringify(memory),
+  'Recent posts: '+JSON.stringify(posts)
+ ].join('\n');
+}
+function readStoryIdeas(data,seen=[]){
+ const key=text=>text.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,' ').trim(),known=new Set(seen.map(key)),out=[];
+ for(const raw of (Array.isArray(data)?data:data?.choices||[])){
+  const title=planningText(raw?.title,raw?.name).slice(0,140),short=planningText(raw?.short,raw?.description,raw?.premise,raw?.hook).slice(0,900);
+  if(!title||!short||known.has(key(title)))continue;
+  known.add(key(title));out.push({title,short,genre:genreOf({genre:planningText(raw.genre)})});
+ }
+ return out.slice(0,5);
+}
+// Kept while the page is open: coming back from the planner does not ask the model again.
+let storyIdeas={key:'',list:[],seen:[],wish:'',genre:'',pick:-1};
+function openStoryIdeas(){
+ const c=ctx(),state=read(c),view=getView(c),scope=currentScope(c),stamp=storyStamp(c),over=storyOver(view,state.packs);
+ if(stopped||!mawsEnabled(c)||!over)return;
+ doc.getElementById('mw-celebration')?.remove();
+ const key=JSON.stringify([scope,stamp,over.id]);if(storyIdeas.key!==key)storyIdeas={key,list:[],seen:[],wish:'',genre:'',pick:-1};
+ const mine=storyIdeas,ending=arcJournal(view.quests[over.id]).at(-1)?.ending;
+ const root=openWorkflow('Следующий сюжет',`<section class="mw-ep-route"><p class="mw-ep-from"><small>Сыграно</small><b>${esc(view.defs[over.id].title)}</b>${ending?`<span>${esc(ending.title)}</span>`:''}</p></section>
+ <div class="mw-idea-list" data-ideas role="group" aria-label="Идеи следующего сюжета"></div>
+ <p class="mw-idea-hint" data-status role="status"></p>
+ <section class="mw-idea-turn"><strong>Повернуть по-своему</strong>
+ <div class="mw-ep-times" data-genres role="group" aria-label="Жанр">${['',...QUEST_GENRES].map(x=>`<button type="button" data-genre="${esc(x)}">${esc(x||'Любой жанр')}</button>`).join('')}</div>
+ <label>Пожелание<textarea data-wish rows="2" placeholder="Необязательно. Например: что-то спокойное у моря, без погонь"></textarea></label>
+ <button type="button" data-again></button></section>
+ <div class="mw-formactions"><button type="button" class="mw-ep-go" data-go></button><button type="button" data-close>Не сейчас</button></div>`);
+ root.classList.add('mw-episode','mw-ideas');
+ const find=selector=>root.querySelector(selector),box=find('[data-ideas]'),status=find('[data-status]'),wish=find('[data-wish]'),again=find('[data-again]'),go=find('[data-go]');
+ let token=0,stop=null,busy=false;
+ root.__mwDispose=()=>{token++;stop?.abort();};
+ const valid=()=>!stopped&&root.isConnected&&scope===currentScope(ctx())&&stamp===storyStamp(ctx());
+ wish.value=mine.wish;
+ const refresh=()=>{
+  for(const chip of root.querySelectorAll('[data-genre]'))chip.setAttribute('aria-pressed',String(chip.dataset.genre===mine.genre));
+  [...box.children].forEach((card,i)=>card.setAttribute('aria-pressed',String(i===mine.pick)));
+  const chosen=mine.list[mine.pick];
+  go.textContent=!chosen&&wish.value.trim()?'Расписать по пожеланию':'Расписать этот сюжет';go.disabled=busy||!chosen&&!wish.value.trim();
+  again.textContent=busy?'Придумываю…':mine.list.length?'Предложить другие':'Предложить идеи';again.disabled=busy;box.classList.toggle('is-busy',busy);
+ };
+ const draw=()=>{
+  box.innerHTML=mine.list.map(x=>`<button type="button" class="mw-idea"><span class="mw-idea-top"><b>${esc(x.title)}</b><small>${esc(x.genre)}</small></span><span>${esc(x.short)}</span></button>`).join('');box.hidden=!mine.list.length;
+  [...box.children].forEach((card,i)=>{card.onclick=()=>{mine.pick=mine.pick===i?-1:i;refresh();};});refresh();
+ };
+ const propose=async()=>{
+  const now=ctx(),s=read(now),mark=++token,asked={wish:wish.value.trim(),genre:mine.genre,seen:mine.seen},pending=()=>valid()&&mark===token;
+  if(!valid()){status.textContent='Чат изменился. Открой окно заново.';return;}
+  if(!mawsServiceProfile(s)){status.textContent='Чтобы MAWS предлагал идеи, выбери профиль: Настройки → Подключение.';return;}
+  stop=new AbortController();busy=true;refresh();status.innerHTML='<span class="mw-spin" aria-hidden="true"></span> Смотрю, чем всё закончилось…';
+  try{
+   const v=getView(now),{close,posts,cast}=await readPlanSources(now,asked.wish);if(!pending())return;
+   const reply=await wholeText(now,s,storyIdeasPrompt(v,over.id,asked,close(),posts,cast),'story-ideas',pending,stop.signal);if(!pending())return;
+   let found=[];try{found=readStoryIdeas(planningReply(reply.text,'choices'),asked.seen);}catch(err){const text=String(err?.message||err);throw Error(cutNote(reply)||(text.startsWith('Ответ модели оборвался')?text:'в ответе модели нет идей'));}
+   if(!found.length)throw Error(cutNote(reply)||(asked.seen.length?'других идей модель не назвала':'в ответе модели нет идей'));
+   mine.list=found;mine.seen=[...mine.seen,...found.map(x=>x.title)];mine.pick=-1;status.textContent='Выбери идею, и MAWS распишет её по целям. Начать историю можно будет после этого.';draw();
+  }catch(err){if(pending())status.textContent='Не получилось предложить идеи: '+String(err?.message||err).trim().replace(/[.]+$/,'')+'.';}
+  finally{if(mark===token&&root.isConnected){busy=false;refresh();if(!valid())status.textContent='Чат изменился. Открой окно заново.';}}
+ };
+ for(const chip of root.querySelectorAll('[data-genre]'))chip.onclick=()=>{mine.genre=chip.dataset.genre;refresh();};
+ wish.oninput=()=>{mine.wish=wish.value;refresh();};
+ again.onclick=()=>void propose();
+ for(const button of root.querySelectorAll('.mw-formactions [data-close]'))button.onclick=leaveWorkflow;
+ go.onclick=()=>{
+  if(!valid()){status.textContent='Чат изменился. Открой окно заново.';return;}
+  const chosen=mine.list[mine.pick],own=wish.value.trim(),genre=chosen?chosen.genre:mine.genre;
+  const text=[chosen?'«'+chosen.title+'». '+chosen.short:'',own,genre?'Жанр: '+genre+'.':''].filter(Boolean).join('\n');
+  openMainPlanner(null,{wish:text,final:false,mystery:'',run:true});if(workflowDialog)workflowDialog.back=openStoryIdeas;
+ };
+ draw();
+ if(!mine.list.length)void propose();
 }
 // ── Lorebook entries that follow the story ──
 let arcBookDone='',arcBookJob=null,arcBookError='';
@@ -5155,7 +5575,7 @@ function syncArcBook(force=false){
 function settingsArcBookHtml(v,s){
  const books=[...new Set([...(s.arcBook?[s.arcBook]:[]),...mawsWorldbooks])];
  const stories=settingsStories(v,s).filter(([,d])=>d.type==='main');
- return `<section class="mw-set-block"><h4>Смена эпизодов</h4><label class="mw-set-check"><input type="checkbox" data-action="episodeOffer" ${s.episodeOffer!==false?'checked':''}><span><b>Предлагать следующий эпизод сразу</b><small>Кнопка появится в окне «Задание выполнено». Без галочки она останется под постом с развязкой и во вкладке «Задания».</small></span></label></section>
+ return `<section class="mw-set-block"><h4>Что после финала</h4><label class="mw-set-check"><input type="checkbox" data-action="episodeOffer" ${s.episodeOffer!==false?'checked':''}><span><b>Предлагать продолжение сразу</b><small>В окне «Задание выполнено» появится кнопка следующего эпизода, а если пакет кончился — кнопка с идеями нового сюжета. Без галочки она останется под постом с развязкой и во вкладке «Задания».</small></span></label></section>
  <section class="mw-set-block"><h4>Лорбук по сюжету</h4><label class="mw-set-check"><input type="checkbox" data-action="arcBookOn" ${s.arcBookOn?'checked':''}><span><b>Включать записи лорбука по ходу сюжета</b><small>MAWS включает и выключает только записи с метками в названии. Лорбук общий для всех чатов, где он подключён.</small></span></label>
  ${s.arcBookOn?`<label class="mw-set-field">Лорбук<span class="mw-set-inline"><select data-action="arcBook"><option value="">Не выбран</option>${books.map(n=>`<option value="${esc(n)}" ${s.arcBook===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button type="button" data-action="worldbooksRefresh">Обновить список</button></span></label>
  ${s.arcBook?`<p class="mw-set-note" role="status">${arcBookError?`<span class="mw-set-alert">${esc(arcBookError)}</span> <button type="button" data-action="arcBookRetry">Проверить снова</button>`:'Записи переключаются сами.'}</p>`:''}
@@ -5288,8 +5708,9 @@ function completionCelebration(id){
  const v=getView(ctx()),d=v.defs[id],q=v.quests[id];if(!d||q?.status!=='completed')return;
  doc.getElementById('mw-celebration')?.remove();const main=d.type==='main';
  const state=read(ctx()),offered=main&&state.episodeOffer!==false?nextEpisode(v,state.packs):null,next=offered?.from===id?offered:null;
+ const over=main&&!next&&state.episodeOffer!==false&&storyOver(v,state.packs)?.id===id;
  const overlay=doc.createElement('div');overlay.id='mw-celebration';overlay.className='mw-popup mw-celebration-overlay';
- overlay.innerHTML=`<div class="mw-confetti" aria-hidden="true">${Array.from({length:20},(_,i)=>`<i style="--i:${i};--x:${((i*37)%91)+4}%;--d:${(i%7)*.11}s"></i>`).join('')}</div><section class="mw-popup-panel mw-celebration-card" role="dialog" aria-modal="true"><div class="mw-medal ${main?'mw-gold':'mw-bronze'}">${main?'🏆':'🏅'}</div><div class="mw-kicker">ЗАДАНИЕ ВЫПОЛНЕНО</div><h3>${esc(d.title)}</h3><p>${main?'Золотая отметка сюжетной истории':'Бронзовая отметка побочной истории'}</p>${next?`<button type="button" class="mw-ep-next" data-action="episodeNext">Следующий эпизод<small>${esc(episodeName(v.defs[next.to]))}</small></button>`:''}<button type="button" data-action="closeCelebration">${next?'Остаться здесь':'Продолжить'}</button></section>`;
+ overlay.innerHTML=`<div class="mw-confetti" aria-hidden="true">${Array.from({length:20},(_,i)=>`<i style="--i:${i};--x:${((i*37)%91)+4}%;--d:${(i%7)*.11}s"></i>`).join('')}</div><section class="mw-popup-panel mw-celebration-card" role="dialog" aria-modal="true"><div class="mw-medal ${main?'mw-gold':'mw-bronze'}">${main?'🏆':'🏅'}</div><div class="mw-kicker">ЗАДАНИЕ ВЫПОЛНЕНО</div><h3>${esc(d.title)}</h3><p>${main?'Золотая отметка сюжетной истории':'Бронзовая отметка побочной истории'}</p>${next?`<button type="button" class="mw-ep-next" data-action="episodeNext">Следующий эпизод<small>${esc(episodeName(v.defs[next.to]))}</small></button>`:''}${over?'<button type="button" class="mw-ep-next" data-action="storyIdeas">Придумать следующий сюжет<small>MAWS предложит идеи по сыгранному</small></button>':''}<button type="button" data-action="closeCelebration">${next||over?'Остаться здесь':'Продолжить'}</button></section>`;
  doc.body.appendChild(overlay);
 }
 function watchCompletions(c,v){
@@ -5938,6 +6359,7 @@ function settingsScopeAction(action){
 function settingsWorldHtml(s){
  const modes={soft:['Мягкое','Отношения чувствуются в мелочах'],moderate:['Умеренное','Влияют на тон и готовность помочь'],expressive:['Выраженное','Симпатия и вражда заметны сразу']};
  return `<label class="mw-set-check"><input type="checkbox" data-action="sceneAuto" ${s.sceneAuto!==false?'checked':''}><span><b>Следить за сценой после каждого ответа</b><small>Отдельный запрос к служебной модели: место, время, новые NPC и отношения. Без галочки сцену можно обновить кнопкой под панелью.</small></span></label>
+ <label class="mw-set-check"><input type="checkbox" data-action="hudScene" ${s.hudScene!==false?'checked':''}><span><b>Брать дату, время и место из HUD</b><small>Если в посте есть блок HUD, MAWS показывает то же, что и он. Без HUD ничего не меняется: MAWS считает сам.</small></span></label>
  <fieldset class="mw-set-choice"><legend>Влияние отношений на поведение</legend>${Object.entries(modes).map(([id,[label,help]])=>`<label class="mw-set-check"><input type="radio" name="mw-social" data-action="socialInfluence" value="${id}" ${(s.socialInfluence||'moderate')===id?'checked':''}><span><b>${label}</b><small>${help}</small></span></label>`).join('')}</fieldset>
  <p class="mw-set-note">Каждый ответ хранит свой снимок сцены, отношений и заданий, поэтому старые посты показывают тот прогресс, который был тогда.</p>`;
 }
@@ -5954,6 +6376,13 @@ function settingsStoryHtml(id,v){
  <textarea name="story" spellcheck="false" class="mw-set-code" aria-label="Сценарий истории">${esc(JSON.stringify(source,null,2))}</textarea>
  <div class="mw-set-actions"><button type="submit" class="mw-set-main">Сохранить</button></div></form>`;
 }
+function settingsNotesHtml(s){
+ const set=s.noteMemory,number=(key,label)=>`<label class="mw-set-field">${label}<input type="number" inputmode="numeric" name="note:${key}" data-action="noteMemory" data-field="${key}" min="0" max="${NOTE_LIMITS[key]}" step="1" value="${set[key]}"></label>`;
+ return `<section class="mw-set-block"><h4>Записи тайн в запросе</h4><p class="mw-set-note">В карточке тайны видно всё, а модель получает только эти записи. Чем их больше, тем дороже каждый ответ.</p>
+ <div class="mw-set-numbers">${number('last','Последних записей')}${number('near','Старых, подходящих к сцене')}</div>
+ <label class="mw-set-check"><input type="checkbox" data-action="noteVectors" ${set.vectors?'checked':''}><span><b>Искать старые записи по смыслу</b><small>Через «Векторное хранилище» Таверны, с тем источником, который выбран там. MAWS сам складывает туда записи и убирает удалённые. Без галочки ищет по словам, это бесплатно.</small></span></label>
+ ${set.vectors?`<div class="mw-set-actions"><button type="button" data-action="noteCheck">Проверить связь</button></div><p class="mw-set-note" role="status">${esc(noteStatus)}</p>`:''}</section>`;
+}
 function settingsMemoryHtml(v,s){
  const pinned=v.memories.filter(m=>m.pinned),regular=v.memories.filter(m=>!m.pinned),full=pinned.length>=5;
  const fact=m=>`<li><button type="button" class="mw-set-pin" data-action="${m.pinned?'unpin':'pin'}" data-memory="${esc(m.id)}" aria-pressed="${m.pinned?'true':'false'}" aria-label="${m.pinned?'Открепить':'Закрепить'}" title="${m.pinned?'Открепить':full?'Можно закрепить до пяти фактов':'Закрепить'}" ${!m.pinned&&full?'disabled':''}>${mwIcon('tack')}</button><span>${esc(m.text)}</span></li>`;
@@ -5962,6 +6391,7 @@ function settingsMemoryHtml(v,s){
  return `${tracks(s,'memory')?`<section class="mw-set-block"><h4>Факты</h4><p class="mw-set-note">Закреплённые (${pinned.length} из 5) не вытесняются новыми. Остальных хранится до 20.</p>${v.memories.length?`<ul class="mw-set-facts">${pinned.map(fact).join('')}${regular.map(fact).join('')}</ul>`:'<p class="mw-set-note">Пока ничего не запомнено.</p>'}</section>`:''}
  ${tracks(s,'quests')?`<section class="mw-set-block"><h4>Итоги заданий</h4><label class="mw-set-check"><input type="checkbox" data-action="questMemoryEnabled" ${s.questMemoryEnabled?'checked':''}><span><b>Сохранять подробные итоги в лорбук</b><small>Краткий итог в любом случае остаётся в архиве заданий.</small></span></label>${s.questMemoryEnabled?`<label class="mw-set-field">Лорбук для итогов<span class="mw-set-inline"><select data-action="questMemoryBook"><option value="">Не выбран</option>${books.map(n=>`<option value="${esc(n)}" ${s.questMemoryBook===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button type="button" data-action="worldbooksRefresh">Обновить список</button></span></label>`:''}</section>`:''}
  ${tracks(s,'investigation')?`<section class="mw-set-block"><h4>Расследование</h4>${(v.world.investigation||[]).slice().reverse().map(x=>`<details class="mw-set-more"><summary>${esc(INVESTIGATION_TYPES[x.type])} · ${esc(x.topic)}</summary><p>${esc(x.text)}</p><p>«${esc(x.quote)}»</p><small>Знают: ${esc(x.knownBy.join(', ')||'пока не установлено')}</small></details>`).join('')||'<p class="mw-set-note">Пока нет записей. Они появляются по сыгранным постам.</p>'}</section>`:''}
+ ${tracks(s,'investigation')?settingsNotesHtml(s):''}
  ${tracks(s,'npcs')?`<section class="mw-set-block"><h4>Скрытые NPC</h4>${hidden.map(p=>`<div class="mw-set-row"><span><b>${esc(p.name)}</b></span><span class="mw-set-tools"><button type="button" data-action="restoreNpc" data-person="${esc(p.id)}">Вернуть</button></span></div>`).join('')||'<p class="mw-set-note">Никто не скрыт.</p>'}</section>`:''}`;
 }
 function themeIsOwn(theme){return Object.keys(theme||{}).some(key=>key!=='source');}
@@ -6302,11 +6732,19 @@ function mwDecorateInteractions(root){
  }
 }
 
+// Without the date, the time and the place the bar still has to say whose panel it opens.
+function sceneBarHtml(scene,s){
+ const when=[tracks(s,'date')&&`<span class="mw-compact-date">${esc(sceneDate(scene))}</span>`,tracks(s,'time')&&`<span class="mw-compact-time">${esc(scene.time||'Время неизвестно')}</span>`].filter(Boolean);
+ const place=esc(scene.place||'Место неизвестно');
+ const groups=[when.length&&`<span class="mw-compact-group mw-compact-datetime">${mwIcon('calendar')}${when.join('<span class="mw-compact-sep" aria-hidden="true"></span>')}</span>`,
+  tracks(s,'place')&&`<span class="mw-compact-group mw-compact-location">${mwIcon('pin')}<span class="mw-compact-place" title="${place}">${place}</span></span>`].filter(Boolean);
+ return `<span class="mw-compact-copy">${groups.join('<span class="mw-compact-divider" aria-hidden="true"></span>')||`<span class="mw-compact-group">${mwIcon('star')}<span>MAWS</span></span>`}</span>`;
+}
 function panelHtml(v,s,latest,messageId){
  const collapsibleKey=currentScope(ctx())+'|'+messageId,collapsed=!ui.expandedPanels.has(collapsibleKey);
  // Collapsed panels build just the summary bar. No costly hidden tab markup.
 
- const bar=`<button type="button" class="mw-compact-toggle" data-action="panelCollapse" aria-expanded="${!collapsed}" aria-label="${collapsed?'Развернуть':'Свернуть'} панель MAWS"><span class="mw-compact-copy"><span class="mw-compact-group mw-compact-datetime">${mwIcon('calendar')}<span class="mw-compact-date">${esc(rpDateFormat(v.scene.dateISO))}</span><span class="mw-compact-sep" aria-hidden="true"></span><span class="mw-compact-time">${esc(v.scene.time||'Время неизвестно')}</span></span><span class="mw-compact-divider" aria-hidden="true"></span><span class="mw-compact-group mw-compact-location">${mwIcon('pin')}<span class="mw-compact-place" title="${esc(v.scene.place||'Место неизвестно')}">${esc(v.scene.place||'Место неизвестно')}</span></span></span><span class="mw-compact-chevron" aria-hidden="true">${mwIcon(collapsed?'chevronDown':'chevronUp')}</span></button>`;
+ const bar=`<button type="button" class="mw-compact-toggle" data-action="panelCollapse" aria-expanded="${!collapsed}" aria-label="${collapsed?'Развернуть':'Свернуть'} панель MAWS">${sceneBarHtml(v.scene,s)}<span class="mw-compact-chevron" aria-hidden="true">${mwIcon(collapsed?'chevronDown':'chevronUp')}</span></button>`;
  if(collapsed)return bar;
  const un=latest?unreadFor(v,s):{},tabs=panelTabs(s),tab=tabs.some(([key])=>key===s.tab)?s.tab:tabs[0][0];
  return bar+`<div class="mw-expanded"><header class="mw-head"><span class="mw-head-brand">${mwIcon('star')}<span>MAWS</span></span><span class="mw-head-tools"><span class="mw-build" title="${MAWS_BUILD}"><span class="mw-build-version">v${MAWS_BUILD.split(' ').pop()}</span></span><button type="button" class="mw-debug-action mw-show-action" data-action="displaySetup" title="Выбрать галочками, что MAWS показывает и отслеживает" aria-label="Выбрать, что показывать">${mwIcon('checklist')}<span>Что показывать</span></button><button type="button" class="mw-debug-action" data-action="mawsDebug" title="Показать технический статус, ошибки и отчёт диагностики MAWS" aria-label="Открыть диагностику MAWS">${mwIcon('bug')}<span>Отладка</span></button></span></header><nav class="mw-tabs" ${tabs.length>1?'':'hidden'}>${tabs.map(([k,label])=>`<button type="button" data-action="tab" data-tab="${k}" aria-current="${tab===k?'page':'false'}" class="${tab===k?'on':''}"><span class="mw-tab-main">${mwIcon(k)}<span class="mw-tab-label">${label}</span></span>${pill(un[k])}</button>`).join('')}</nav><section class="mw-content">${tab==='people'?peopleTab(v,s,latest,un):tab==='quests'?questTab(v,s,latest):tab==='mysteries'?mysteryTab(v,s,latest):sceneTab(v,latest,s)}</section>${panelFooter(latest)}</div>`;}
@@ -6689,6 +7127,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
   if(action==='reviewManual'){doc.getElementById('mw-summary-dialog')?.remove();summaryDialog(overlay.dataset.quest);return;}
 
   if(action==='episodeNext'){doc.getElementById('mw-celebration')?.remove();openEpisodeWindow();return;}
+  if(action==='storyIdeas'){doc.getElementById('mw-celebration')?.remove();openStoryIdeas();return;}
   if(action==='closeCelebration'){doc.getElementById('mw-celebration')?.remove();return;}
   if(action==='saveManualSummary'){
    try{saveSummary(ctx(),overlay.dataset.quest,doc.getElementById('mw-summary-field')?.value||'','manual');doc.getElementById('mw-summary-dialog')?.remove();}
@@ -6754,6 +7193,8 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='episodeNext'||a==='episodeEdit'){if(latest)openEpisodeWindow();return;}
  if(a==='episodeWrite'){if(latest)void writeOpening();return;}
  if(a==='episodeSkip'){if(latest){update(c,x=>{x.episodeOpening=null;});redraw();}return;}
+ if(a==='noteCheck'){void checkNoteVectors();return;}
+ if(a==='storyIdeas'){if(latest)openStoryIdeas();return;}
  if(a==='arcBookRetry'){void syncArcBook(true);return;}
  if(a==='loreOpen'){const back=settingsReturn();openLoreDrafts();if(workflowDialog&&back)workflowDialog.back=back;return;}
  if(a==='readingReset'){if(!host.confirm('Вернуть стандартное чтение постов? Свои правила и формат сцены пропадут.'))return;update(ctx(),s=>{s.reading=normalizeReading();s.sceneFormat='';});dropSettingsDrafts();redraw();settingsNotice('Чтение постов снова стандартное.');return;}
@@ -6822,7 +7263,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='delNpc'&&host.confirm('Убрать карточку? Она не появится снова до ручного восстановления.'))append(c,{kind:'npcHide',person:b.dataset.person});
  if(a==='pin'||a==='unpin'){append(c,{kind:a==='pin'?'memoryPin':'memoryUnpin',id:b.dataset.memory});}
  redraw();}
-function change(e){if(e.target.matches?.('#mw-source-dialog [data-source-id]')){summarySourcesCount();return;}if(!isMaws(ctx()))return;const t=e.target;if(/^sp(?:eech|eaker)/.test(t.dataset.action||'')){speechChange(t);return;}if(t.dataset.action==='settingsScope'){settingsScopeAction(t.value);return;}if(t.dataset.action==='auditorProfile'){update(ctx(),x=>x.auditorProfileId=t.value);redraw();return;}if(t.dataset.action==='socialInfluence'){if(SOCIAL_INFLUENCE_MODES.includes(t.value)){update(ctx(),x=>x.socialInfluence=t.value);redraw();}return;}if(t.dataset.action==='questMemoryEnabled'){const now=ctx(),on=!!t.checked;update(now,x=>x.questMemoryEnabled=on);void mawsToggleWorldMemory(now,on).catch(e=>host.alert('Режим изменён, но не удалось переключить старые записи лорбука: '+String(e.message||e)));if(on)void mawsLoadWorldbooks().catch(e=>host.alert(String(e.message||e)));redraw();return;}if(t.dataset.action==='questMemoryBook'){update(ctx(),x=>x.questMemoryBook=t.value);redraw();return;}if(t.dataset.action==='episodeOffer'){update(ctx(),x=>x.episodeOffer=!!t.checked);redraw();return;}if(t.dataset.action==='loreAuto'){update(ctx(),x=>x.loreAuto=!!t.checked);redraw();return;}if(t.dataset.action==='arcBookOn'){const on=!!t.checked;update(ctx(),x=>x.arcBookOn=on);if(on&&!mawsWorldbooks.length)void mawsLoadWorldbooks().catch(err=>settingsNotice('Не удалось получить список лорбуков: '+String(err?.message||err),true));redraw();return;}if(t.dataset.action==='arcBook'){update(ctx(),x=>x.arcBook=t.value);redraw();return;}if(t.dataset.action==='sceneAuto'){update(ctx(),x=>x.sceneAuto=!!t.checked);redraw();return;}if(t.dataset.action==='themeColor'){if(THEME_FIELDS[t.dataset.theme]&&/^#[0-9a-f]{6}$/i.test(t.value))editTheme(t.dataset.theme,t.value,t);return;}if(t.dataset.action==='themeFollow'){tavernMemo=null;update(ctx(),x=>{const {source,...own}=x.theme||{};x.theme=t.checked?{...own,source:'tavern'}:own;});applyTheme(read(ctx()).theme);redraw();return;}if(t.dataset.action==='themeFont'){if(Object.hasOwn(THEME_FONTS,t.value)){update(ctx(),x=>x.theme.font=t.value);applyTheme(read(ctx()).theme);drawSettings();}return;}if(t.dataset.action==='archiveSort'){update(ctx(),x=>x.archiveSort=t.value);ui.archiveLimit=30;redraw();return;}if(t.dataset.action==='archiveSearch'){ui.archiveQuery=t.value;ui.archiveLimit=30;redraw();return;}if(t.matches('input[data-arc-goal="1"]')){const c=ctx(),chat=c.chat||[],msg=Number(t.closest('.mes[mesid]')?.getAttribute('mesid'));
+function change(e){if(e.target.matches?.('#mw-source-dialog [data-source-id]')){summarySourcesCount();return;}if(!isMaws(ctx()))return;const t=e.target;if(/^sp(?:eech|eaker)/.test(t.dataset.action||'')){speechChange(t);return;}if(t.dataset.action==='settingsScope'){settingsScopeAction(t.value);return;}if(t.dataset.action==='auditorProfile'){update(ctx(),x=>x.auditorProfileId=t.value);redraw();return;}if(t.dataset.action==='socialInfluence'){if(SOCIAL_INFLUENCE_MODES.includes(t.value)){update(ctx(),x=>x.socialInfluence=t.value);redraw();}return;}if(t.dataset.action==='questMemoryEnabled'){const now=ctx(),on=!!t.checked;update(now,x=>x.questMemoryEnabled=on);void mawsToggleWorldMemory(now,on).catch(e=>host.alert('Режим изменён, но не удалось переключить старые записи лорбука: '+String(e.message||e)));if(on)void mawsLoadWorldbooks().catch(e=>host.alert(String(e.message||e)));redraw();return;}if(t.dataset.action==='questMemoryBook'){update(ctx(),x=>x.questMemoryBook=t.value);redraw();return;}if(t.dataset.action==='episodeOffer'){update(ctx(),x=>x.episodeOffer=!!t.checked);redraw();return;}if(t.dataset.action==='loreAuto'){update(ctx(),x=>x.loreAuto=!!t.checked);redraw();return;}if(t.dataset.action==='arcBookOn'){const on=!!t.checked;update(ctx(),x=>x.arcBookOn=on);if(on&&!mawsWorldbooks.length)void mawsLoadWorldbooks().catch(err=>settingsNotice('Не удалось получить список лорбуков: '+String(err?.message||err),true));redraw();return;}if(t.dataset.action==='arcBook'){update(ctx(),x=>x.arcBook=t.value);redraw();return;}if(t.dataset.action==='sceneAuto'){update(ctx(),x=>x.sceneAuto=!!t.checked);redraw();return;}if(t.dataset.action==='noteMemory'){const field=t.dataset.field,n=Math.round(Number(t.value));if(Object.hasOwn(NOTE_LIMITS,field)&&t.value.trim()&&Number.isFinite(n))update(ctx(),x=>{x.noteMemory=normalizeNoteMemory({...x.noteMemory,[field]:Math.max(0,n)});});t.value=t.defaultValue=String(read(ctx()).noteMemory[field]);redraw();drawSettings();return;}if(t.dataset.action==='noteVectors'){noteStatus='';noteDone='';noteMatches=null;update(ctx(),x=>{x.noteMemory=normalizeNoteMemory({...x.noteMemory,vectors:!!t.checked});});redraw();drawSettings();return;}if(t.dataset.action==='hudScene'){update(ctx(),x=>x.hudScene=!!t.checked);redraw();return;}if(t.dataset.action==='themeColor'){if(THEME_FIELDS[t.dataset.theme]&&/^#[0-9a-f]{6}$/i.test(t.value))editTheme(t.dataset.theme,t.value,t);return;}if(t.dataset.action==='themeFollow'){tavernMemo=null;update(ctx(),x=>{const {source,...own}=x.theme||{};x.theme=t.checked?{...own,source:'tavern'}:own;});applyTheme(read(ctx()).theme);redraw();return;}if(t.dataset.action==='themeFont'){if(Object.hasOwn(THEME_FONTS,t.value)){update(ctx(),x=>x.theme.font=t.value);applyTheme(read(ctx()).theme);drawSettings();}return;}if(t.dataset.action==='archiveSort'){update(ctx(),x=>x.archiveSort=t.value);ui.archiveLimit=30;redraw();return;}if(t.dataset.action==='archiveSearch'){ui.archiveQuery=t.value;ui.archiveLimit=30;redraw();return;}if(t.matches('input[data-arc-goal="1"]')){const c=ctx(),chat=c.chat||[],msg=Number(t.closest('.mes[mesid]')?.getAttribute('mesid'));
   if(msg!==lastAssistant(chat)){redraw();return;}
   const v=getView(c),q=v.quests[t.dataset.quest],a=q?.arcs?.find(a=>a.id===t.dataset.arc),g=a?.goals?.find(g=>g.id===t.dataset.goal);
   if(!g||q.status!=='active'||g.status==='obsolete'){redraw();return;}
@@ -7007,7 +7448,7 @@ doc.addEventListener('click',mawsOnHudOpenClick,true);
 
 // The theme with its own CSS is in place by the time SillyTavern has saved its settings.
 {const c=ctx(),ev=c.event_types?.SETTINGS_UPDATED;if(ev&&c.eventSource){c.eventSource.on(ev,tavernThemeChanged);subs.push([c.eventSource,ev,tavernThemeChanged]);}}
-const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_DELETED','GENERATION_STARTED','GENERATION_ENDED','MESSAGE_SENT']){const ev=initial.event_types?.[name];if(ev&&initial.eventSource){const fn=(...args)=>{
+const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERED','MESSAGE_EDITED','MESSAGE_UPDATED','MESSAGE_SWIPED','MESSAGE_DELETED','GENERATION_STARTED','GENERATION_ENDED','MESSAGE_SENT','CHAT_DELETED','GROUP_CHAT_DELETED']){const ev=initial.event_types?.[name];if(ev&&initial.eventSource){const fn=(...args)=>{
  // SillyTavern also "generates" without calling the model to count prompt tokens
  // (on every chat opening and after every reply). Such a dry run never ends with
  // GENERATION_ENDED and must not count as a running generation.
@@ -7032,7 +7473,11 @@ const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERE
  // the number of the old one: without this its panel would be built already open.
  if(name==='MESSAGE_SWIPED')ui.expandedPanels.delete(currentScope(ctx())+'|'+Number(args[0]??lastAssistant(ctx().chat||[])));
  if(name==='MESSAGE_DELETED')ui.expandedPanels.clear();
- if(name==='CHAT_CHANGED')tavernMemo=null;
+ if(name==='CHAT_CHANGED'){tavernMemo=null;noteMatches=null;noteDone='';noteStatus='';}
+ if(name==='CHAT_DELETED'||name==='GROUP_CHAT_DELETED'){
+  const now=ctx();if(args[0]&&read(now).noteMemory.vectors)void vectorPost(now,'purge',{collectionId:noteCollection(args[0])}).catch(()=>{});
+  return;
+ }
 
  // The visible text is still being streamed; let ST render it first.
  if(name==='MESSAGE_UPDATED'&&mawsGenerating())return;
@@ -7069,11 +7514,13 @@ function cleanup(){
 const engineInstance=Symbol('maws-native-instance');
 host.__MAWS_NATIVE_BRIDGE__={
  engineInstance,
- syncPrompt:async type=>{
+ syncPrompt:async (...given)=>{
   if(stopped)return;
-  replyType=String(type||'normal');
+  replyType=String(given[0]||'normal');
   // The second call waits for a change that came while the first one was being written.
   await syncArcBook(!!arcBookError);await syncArcBook();
+  // Called without a type, it only refreshes the prompt; with one, a reply is about to be written.
+  if(given.length)await findNotes();
   for(let attempt=0;attempt<4&&!stopped;attempt++){
    const scope=currentScope(ctx());
    await promptSync();
@@ -7089,7 +7536,7 @@ host.__MAWS_NATIVE_BRIDGE__={
   const s=read(c),end=type==='continue'?chat.length-1:chat.length;
   for(let i=0;i<end;i++){
    const text=chat[i]?.mes;if(typeof text!=='string')continue;
-   const clean=stripUntracked(text,s);
+   const clean=stripUntracked(mendMarks(text),s);
    if(clean!==text)chat[i]={...chat[i],mes:clean};
   }
  },

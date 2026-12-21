@@ -15,7 +15,7 @@ const without = (...keys) => {
 
 // Stored settings: everything is on by default, junk is ignored, only "off" is saved.
 const parts = Object.keys(A.DISPLAY_PARTS);
-assert.deepEqual(parts, ['relations', 'thoughts', 'romance', 'npcs', 'attendance', 'summary', 'quests', 'investigation', 'memory']);
+assert.deepEqual(parts, ['relations', 'thoughts', 'romance', 'npcs', 'date', 'time', 'place', 'attendance', 'summary', 'quests', 'investigation', 'memory']);
 for (const key of parts) assert.equal(A.tracks(A.defaultState(), key), true, key);
 for (const junk of [null, undefined, 5, 'off', [], [false], { relations: 'no', extra: false, thoughts: 0, npcs: true }]) {
   assert.deepEqual(plain(A.normalizeDisplay(junk)), {});
@@ -46,6 +46,10 @@ for (const [key, mark] of Object.entries(gone)) {
 assert.match(A.stripUntracked(reply, without('summary')), /⟦MAWS_SCENE:вечер\|Маяк\|\|Лея, Онисим⟧/);
 assert.match(A.stripUntracked(reply, without('attendance')), /⟦MAWS_SCENE:вечер\|Маяк\|Гость пришёл⟧/);
 assert.match(A.stripUntracked(reply, without('summary', 'attendance')), /⟦MAWS_SCENE:вечер\|Маяк⟧/);
+assert.match(A.stripUntracked(reply, without('place')), /⟦MAWS_SCENE:вечер\|\|Гость пришёл\|Лея, Онисим⟧/);
+assert.match(A.stripUntracked(reply, without('time')), /⟦MAWS_SCENE:вечер\|Маяк\|/, 'the first field also holds the date');
+assert.match(A.stripUntracked(reply, without('date', 'time')), /⟦MAWS_SCENE:\|Маяк\|Гость пришёл\|Лея, Онисим⟧/);
+assert.ok(!A.stripUntracked(reply, without('date', 'time', 'place', 'summary', 'attendance')).includes('MAWS_SCENE'));
 assert.equal(A.stripUntracked('Текст ⟦MAWS_MEM:факт⟧', without('memory')), 'Текст');
 assert.equal(A.stripUntracked('Просто текст, без меток.  \n', without('memory')), 'Просто текст, без меток.  \n');
 for (const empty of [null, undefined, '']) assert.equal(A.stripUntracked(empty, without('memory')), '');
@@ -61,7 +65,7 @@ assert.ok(!A.trackedPrompt(without('quests'), 'scene.core').includes('active que
 // The scene scan neither asks for switched-off parts nor accepts them.
 const view = { identity: {}, people: [{ id: 'LEA', name: 'Лея', met: true, score: 4 }], npcs: [], world: { investigation: [{ topic: 'Маяк', type: 'clue', text: 'Сажа' }] } };
 const scan = s => A.sceneScanInstruction(s, view, { place: 'Маяк', present: ['Лея'], summary: 'Тихо' }, { place: 'Маяк' }, []);
-const fields = { relations: ['social_changes', '"score"'], npcs: ['new_npcs'], attendance: ['present'], summary: ['summary'], investigation: ['investigation', 'Сажа'] };
+const fields = { date: ['"dateISO"'], time: ['"time"'], place: ['"place"'], relations: ['social_changes', '"score"'], npcs: ['new_npcs'], attendance: ['present'], summary: ['summary'], investigation: ['investigation', 'Сажа'] };
 for (const [key, words] of Object.entries(fields)) for (const word of words) {
   assert.ok(scan(A.defaultState()).includes(word), word);
   assert.ok(!scan(without(key)).includes(word), key + ' still asks for ' + word);

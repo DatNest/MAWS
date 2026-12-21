@@ -14,8 +14,11 @@ assert.equal(manifest.version,'2.4.5');
 const localTokenizerCall="fetch('/api/tokenizers/qwen2/encode',";
 assert.equal(engine.split(localTokenizerCall).length,2,'Only the fixed local tokenizer endpoint is permitted');
 assert.match(engine,/credentials:'same-origin'/);
+// Vector Storage: one call, and only to the addresses of the closed list, which is checked below.
+const vectorCall="fetch(VECTOR_ADDRESSES[action],{method:'POST',credentials:'same-origin',";
+assert.equal(engine.split(vectorCall).length,2,'Only one call to the local Vector Storage is permitted');
 for(const [name,original] of [['engine.js',engine],['index.js',entry]]){
-  const script=name==='engine.js'?original.replace(localTokenizerCall,'localTokenizer('):original;
+  const script=name==='engine.js'?original.replace(localTokenizerCall,'localTokenizer(').replace(vectorCall,'localVectors('):original;
   assert(!/\b(?:fetch|XMLHttpRequest|WebSocket|sendBeacon|EventSource)\s*\(/.test(script), name+': unexpected network primitive');
   assert(!/\beval\s*\(/.test(script),name+': eval is prohibited');
   assert(!/new\s+Function\s*\(/.test(script),name+': dynamic JS execution is prohibited');
@@ -24,6 +27,8 @@ assert(!/\@import\b|url\s*\(/i.test(css),'Stylesheet must not load off-site asse
 const env={window:{__MAWS_UNIVERSAL_TEST_ONLY__:true},console,URL};
 vm.runInNewContext(engine,env,{filename:'engine.js'});
 const A=env.window.__MAWS_UNIVERSAL_API__;
+assert(Object.isFrozen(A.VECTOR_ADDRESSES));
+assert.deepEqual(Object.values(A.VECTOR_ADDRESSES).sort(),['/api/backends/kobold/embed',...['delete','insert','list','purge','query'].map(x=>'/api/vector/'+x)]);
 const kind=value=>A.avatarSourceKind(value,URL);
 assert.equal(kind('data:image/png;base64,aGVsbG8='),'inline');
 assert.equal(kind('data:image/svg+xml;base64,PHN2Zz4='),null);
