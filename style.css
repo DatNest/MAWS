@@ -1299,7 +1299,12 @@ to{opacity:1;transform:none}
 #chat .mes .mw-panel .mw-head { flex-wrap: wrap; }
 #chat .mes .mw-panel .mw-debug-action { white-space: nowrap !important; }
 @media (max-width: 630px) {
-  #chat .mw-panel .mw-tabs button { padding: 7px 4px !important; }
+  /* A name is broken inside a word only when it is longer than the whole row; the buttons go below it. */
+  #chat .mw-panel :is(.mw-main-topline, .mw-npc-topline) { flex-wrap: wrap; }
+  #chat .mw-panel :is(.mw-main-topline, .mw-npc-topline) > strong { flex: 1 1 auto; min-width: 0; max-width: 100%; overflow-wrap: break-word !important; }
+  /* A tab that does not fit goes to the next row instead of being cut off by the edge of the card. */
+  #chat .mw-panel .mw-tabs { display: flex; flex-wrap: wrap; gap: 4px !important; padding: 8px 6px !important; }
+  #chat .mw-panel .mw-tabs button { flex: 1 1 auto; width: auto !important; padding: 7px 4px !important; }
   #chat .mw-panel .mw-tabs button .mw-tab-main { flex-direction: column !important; gap: 4px !important; }
   #chat .mw-panel .mw-tabs button .mw-tab-label { overflow: visible !important; text-overflow: clip !important; }
   #chat .mw-panel .mw-quest-windows:not(.mw-people-windows) { overflow: visible; padding: 0; }
@@ -2022,3 +2027,5 @@ to{opacity:1;transform:none}
 .mw-workflow .mw-lore [data-lore-drop] { min-height: 40px; padding: 8px 12px; background: transparent; color: var(--maws-color-9, #e2e8eb); }
 .mw-lore-window :is([data-lore-note], [data-lore-status]):empty { display: none; }
 @media (prefers-reduced-motion: reduce) { .mw-workflow .mw-lore, .mw-workflow .mw-lore summary::after { transition: none; } }
+/* The number set by hand differs from the one in the HUD card. */
+#chat .mw-panel .mw-hud-gap { display: block; opacity: 1; margin-block-start: 4px; font: 500 12px/1.4 Arial, sans-serif; color: var(--maws-color-607, #b7c8d7); }

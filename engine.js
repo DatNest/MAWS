@@ -31,6 +31,8 @@ function redactSecrets(value){
 const PEOPLE=[];
 // An event-driven revision prevents rescanning the entire RP log on every UI repaint.
 let mawsChatRevision=0;
+const viewCache={scope:'',meta:'',views:new Map(),checkedChat:null,checkedLength:-1,tailSignature:'',revision:-1};
+const viewStateMeta=new WeakMap();
 const START_SCENE={place:'Место пока не указано',time:'Время пока не указано',present:[],summary:'Начало истории определяется в игре.'};
 const START_DATE=null;
 const RP_MONTHS=['января','февраля','марта','апреля','мая','июня','июля','августа','сентября','октября','ноября','декабря'];
@@ -748,14 +750,19 @@ function hudFields(body){
   return {time:from(scene,'T'),date:from(scene,'Dt'),place:user>=0&&from(text.slice(user),'L')||from(text,'L')};
  }
 }
+function hudBody(mes){
+ if(!/\[HUD\]/i.test(mes))return null;
+ const clean=mes.replace(/<(think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,'');
+ return [...clean.matchAll(HUD_DATA)].at(-1)?.[1]??null;
+}
 function hudScene(msg){
  const mes=msg?.mes;if(typeof mes!=='string')return null;
  const known=hudScenes.get(msg);if(known&&known.mes===mes)return known.scene;
  let scene=null;
- if(/\[HUD\]/i.test(mes)){
-  const clean=mes.replace(/<(think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,''),block=[...clean.matchAll(HUD_DATA)].at(-1);
-  if(block){
-   const raw=hudFields(block[1]),line=x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim(),empty=x=>/^(?:empty|none|n\/?a|null|undefined|unknown|неизвестно|нет|[—–?.-]+)$/i.test(x)?'':x;
+ {
+  const body=hudBody(mes);
+  if(body!==null){
+   const raw=hudFields(body),line=x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim(),empty=x=>/^(?:empty|none|n\/?a|null|undefined|unknown|неизвестно|нет|[—–?.-]+)$/i.test(x)?'':x;
    const place=empty(line(raw.place)),date=empty(line(raw.date)),iso=hudDate(date);
    scene={time:empty(line(raw.time))&&hudClock(raw.time),dateISO:iso,dateText:iso?'':date.slice(0,70),
     place:place.length>100?place.slice(0,100).replace(/,[^,]*$/,''):place};
@@ -775,6 +782,132 @@ function withHud(scene,msg){
  if(known){out.dateISO=known;delete out.dateText;}
  else if(hud.dateText)out.dateText=hud.dateText;
  return out;
+}
+// ── Who trusts the player and how much, as the HUD of this very message says ──
+const hudCasts=new WeakMap();
+// The model sometimes forgets a bracket or leaves a comma: the numbers are still there.
+function hudJson(body){
+ const text=body.replace(/\x60{3}(?:json|yaml)?/gi,''),from=text.indexOf('{');if(from<0)return null;
+ const whole=text.slice(from).trim();
+ try{return JSON.parse(whole.slice(0,whole.lastIndexOf('}')+1));}catch(_e){}
+ let out='',quoted=false;const open=[];
+ for(let i=0;i<whole.length;i++){
+  const ch=whole[i];
+  if(quoted){
+   if(ch==='\\'){out+=ch+(whole[++i]??'');continue;}
+   if(ch==='"')quoted=false;
+   out+=ch==='\n'?'\\n':ch<' '?' ':ch;continue;
+  }
+  if(ch==='"')quoted=true;
+  if(ch==='{'||ch==='['){open.push(ch==='{'?'}':']');out+=ch;continue;}
+  if(ch==='}'||ch===']'){
+   if(!open.includes(ch))continue;
+   out=out.replace(/[,\s]+$/,'');
+   while(open.length){const need=open.pop();out+=need;if(need===ch)break;}
+   if(!open.length)break;
+   continue;
+  }
+  out+=ch;
+ }
+ if(quoted)out+='"';
+ out=out.replace(/[,\s]+$/,'')+open.reverse().join('');
+ try{return JSON.parse(out);}catch(_e){return null;}
+}
+function hudFlat(x){
+ return typeof x==='string'||typeof x==='number'?String(x):Array.isArray(x)?x.map(hudFlat).join('; '):x&&typeof x==='object'?Object.entries(x).map(([key,value])=>key+': '+hudFlat(value)).join('; '):'';
+}
+const hudParts=x=>hudFlat(x).split(/[;\n]/).map(part=>/^\s*([^:：]{1,60}?)\s*[:：]\s*(.+)$/.exec(part)).filter(Boolean).map(m=>[m[1],m[2].trim()]);
+function hudCast(msg){
+ const mes=msg?.mes;if(typeof mes!=='string')return null;
+ const known=hudCasts.get(msg);if(known&&known.mes===mes)return known.cast;
+ let cast=null;
+ const body=hudBody(mes);
+ if(body!==null){
+  const data=hudJson(body),people=[];let player='';
+  const name=x=>typeof (x.N??x.name)==='string'?(x.N??x.name).trim():'';
+  const walk=(value,deep,mine)=>{
+   if(!value||typeof value!=='object'||deep>5||people.length>=60)return;
+   if(Array.isArray(value)){for(const x of value)walk(x,deep+1,mine);return;}
+   const who=name(value),trust=value.Tr??value.trust,ties=value.Rl??value.relations;
+   if(mine&&who&&!player)player=who;
+   if(!mine&&who&&(trust||ties)){
+    const row={name:who,trust:[],ties:hudParts(ties)};
+    for(const [label,rest] of hudParts(trust)){
+     const m=/^([−–—+-]?\s*\d{1,3})(?!\d)/.exec(rest.replace(/\[(?:locked|held|зафикс|потолок)[^\]]*\]/gi,'').trim());
+     if(m)row.trust.push([label,clamp(Number(m[1].replace(/\s+/g,'').replace(/^[−–—]/,'-')),-100,100)]);
+    }
+    if(row.trust.length||row.ties.length)people.push(row);
+   }
+   for(const [key,x] of Object.entries(value))if(x&&typeof x==='object')walk(x,deep+1,mine||key==='us'||key==='user');
+  };
+  walk(data,0,false);
+  if(people.length)cast={player,people};
+ }
+ hudCasts.set(msg,{mes,cast});return cast;
+}
+// The HUD may show less than the model wrote: trust grows step by step there. What it really showed, and what
+// the player set in it by hand, lies in its own notes of the chat. They are only read here.
+const HUD_NOTES_KEY='tavernosHudTrust';
+function hudNotes(c){
+ const raw=c?.chatMetadata?.[HUD_NOTES_KEY];if(!raw||typeof raw!=='object')return null;
+ const list=x=>Array.isArray(x)?x.filter(y=>y&&typeof y==='object'):[],pairs=list(raw['пары']),hands=list(raw['ручные']);
+ if(!pairs.length&&!hands.length)return null;
+ const sig=hash(JSON.stringify([pairs.map(p=>{const steps=list(p['шаги']),last=steps.at(-1),lock=p['замок'];return [p['кто'],p['к'],steps.length,last?.i,last?.v,last?.['с'],lock?.v,lock?.['с'],list(p['журнал']).length];}),hands.map(x=>[x.i,x.v,x['кто']])]));
+ return {sig,pairs,hands};
+}
+const PLAYER_WORDS=/^(?:\{\{user\}\}|user|player|игрок|you|ты)$/i;
+// «Лея» and «Лея Орлова» are one person, «Лея Орлова» and «Лея Грей» are not.
+function sameHudName(a,b,words){
+ const x=words(a),y=words(b);if(!x.length||!y.length)return false;
+ const [less,more]=x.length<=y.length?[x,y]:[y,x];
+ return less.every(word=>more.includes(word));
+}
+// A reader for one projection: everything the HUD of a message says about the attitude towards the player.
+function hudReader(identity,notes){
+ const memo=new Map(),words=name=>{
+  let out=memo.get(name);
+  if(!out){out=characterKey(String(name).replace(/\([^()]*\)/g,' ')).match(/[\p{L}\p{N}{}]+/gu)||[];memo.set(name,out);}
+  return out;
+ };
+ const isPlayer=(label,own)=>String(label).split(/\s*[,/&+]\s*|\s+(?:и|and)\s+/i).some(x=>PLAYER_WORDS.test(x.trim())||[identity?.player,own].some(name=>name&&sameHudName(x,name,words)));
+ const list=x=>Array.isArray(x)?x:[],pairs=(notes?.pairs||[]).filter(p=>typeof p['кто']==='string'&&typeof p['к']==='string');
+ const pairOf=(name,own)=>pairs.find(p=>isPlayer(p['к'],own)&&sameHudName(p['кто'],name,words));
+ const steps=p=>[...list(p['журнал']).filter(Array.isArray).map(x=>({i:x[0],v:x[1],raw:x[2]})),...list(p['шаги']).map(x=>({i:x?.i,v:x?.v,raw:x?.['с']}))].filter(x=>Number.isInteger(x.i)&&Number.isFinite(x.v));
+ const shown=(name,own,i,raw)=>{
+  const p=pairOf(name,own);if(!p)return raw;
+  const lock=p['замок'];if(Number.isFinite(lock?.v)&&i>=(lock['с']??0))return lock.v;
+  return steps(p).findLast(x=>x.i===i&&x.raw===raw)?.v??raw;
+ };
+ const read=(msg,i)=>{
+  const cast=hudCast(msg),out=[];
+  if(cast)for(const x of cast.people){
+   if(isPlayer(x.name,cast.player))continue;
+   const raw=x.trust.find(([label])=>isPlayer(label,cast.player))?.[1],tie=x.ties.find(([label])=>isPlayer(label,cast.player))?.[1]||'';
+   const rel=/^(?:empty|none|null|n\/?a|нет|неизвестно|[—–?.-]+)$/i.test(tie)?'':tie;
+   if(raw===undefined&&!rel)continue;
+   out.push({name:x.name,rel,...(raw===undefined?{}:{v:clamp(shown(x.name,cast.player,i,raw),-100,100),
+    hand:(notes?.hands||[]).some(h=>h.i===i&&h.v===raw&&isPlayer(h['к'],cast.player)&&sameHudName(h['кто'],x.name,words))})});
+  }
+  // An old block may have been moved out of the chat into a file: the last steps are still in the notes.
+  else if(pairs.length&&/\[HUD_OFF:/.test(msg?.mes||''))for(const p of pairs){
+   if(!isPlayer(p['к']))continue;
+   const step=steps(p).findLast(x=>x.i===i);if(step)out.push({name:p['кто'],rel:'',v:clamp(step.v,-100,100),hand:false});
+  }
+  return out;
+ };
+ const owner=(name,persons)=>{
+  const list=persons.filter(p=>!p.hidden),key=characterKey(name);
+  const exact=list.find(p=>[p.name,p.sourceName].some(x=>x&&characterKey(x)===key));if(exact)return exact;
+  const close=list.filter(p=>[p.name,p.sourceName].some(x=>x&&sameHudName(x,name,words)));
+  return close.length===1?close[0]:null;
+ };
+ return {read,owner,same:(a,b)=>sameHudName(a,b,words)};
+}
+// «друг детства, тепло, но настороже» is a status; a whole sentence is cut at a comma.
+function hudStatus(text){
+ const line=String(text||'').replace(/\s+/g,' ').trim();if(line.length<=MAX_RELATION_STATUS)return line;
+ const cut=line.slice(0,MAX_RELATION_STATUS+1),at=Math.max(cut.lastIndexOf(','),cut.lastIndexOf('.'),cut.lastIndexOf('('));
+ return (at>=12?cut.slice(0,at):cut.slice(0,MAX_RELATION_STATUS).replace(/\s+\S*$/,'')).trim();
 }
 function sceneDate(scene){return scene?.dateText||rpDateFormat(scene?.dateISO);}
 function contentFp(m){return `${m?.swipe_id??0}:${hash(mawsRpText(m?.mes).trimEnd())}`;}
@@ -1016,7 +1149,7 @@ function trackedPrompt(source,id){
  for(const [key,field,phrase] of DISPLAY_PHRASES)if(field===id&&!tracks(source,key))text=text.replace(phrase,'');
  return text;
 }
-function defaultState(){return {display:{},requestOverrides:{},enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},avatarFrames:{},ownSettings:false,speech:normalizeSpeech(),speakerStyles:[],speakerIgnored:[],speakerBookRef:null,planSources:normalizePlanSources(),mysteries:{},mysterySection:'open',episodeOffer:true,episodeOpening:null,arcBookOn:false,arcBook:'',reading:normalizeReading(),sceneFormat:'',sceneMarks:'',hudScene:true,noteMemory:normalizeNoteMemory(),planCheck:true,loreWith:false,loreAuto:false,loreDrafts:[]};}
+function defaultState(){return {display:{},requestOverrides:{},enabled:false,questAnchors:{},questArchive:{},auditorProfileId:"",romanceTracking:true,socialInfluence:'moderate',version:VERSION,promptOverrides:{},questDates:{},offers:[],ledger:[],serial:0,tab:'scene',seen:{},expandedHistory:null,openArchive:false,questSection:'active',lastAuditReport:null,openMain:true,openNpcs:false,peopleSection:'main',npcFilter:'Все',questGenre:'Все',questBuddies:[],archiveQuery:'',archiveSort:'chronology',generated:{},questOverrides:{},detachedDefs:{},retiredIds:[],suppressed:[],romanceChoices:[],directorOpen:false,inspected:null,packs:{},theme:{},snapshot:null,profileHistory:[],timeline:{},sceneAuto:true,questSummaries:{},questMemoryEnabled:false,questMemoryBook:'',questMemoryRefs:{},secretReveals:{},questCalls:0,questProposalHistory:[],skippedAuthoredSides:[],avatarOverrides:{},avatarFrames:{},ownSettings:false,speech:normalizeSpeech(),speakerStyles:[],speakerIgnored:[],speakerBookRef:null,planSources:normalizePlanSources(),mysteries:{},mysterySection:'open',episodeOffer:true,episodeOpening:null,arcBookOn:false,arcBook:'',reading:normalizeReading(),sceneFormat:'',sceneMarks:'',hudScene:true,noteMemory:normalizeNoteMemory(),storyMemory:normalizeStoryMemory(),hudRelations:true,planCheck:true,loreWith:false,loreAuto:false,loreDrafts:[]};}
 // A chat may come from another build: the branch with Story Studio saves version 44, and a phone may run a different
 // MAWS than the computer. Data of any known kind is read. Taking it for empty would erase the story on the next save.
 // VERSION itself must not grow: builds that are already installed treat a higher number as an empty chat.
@@ -1037,14 +1170,14 @@ function fromStudio(raw){
  if(raw.relationsEnabled===false){out.display={...raw.display,relations:false};out.romanceTracking=false;}
  return out;
 }
-function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book.slice(0,180)}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim().slice(0,SCENE_FORMAT_LIMIT):'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',hudScene:raw.hudScene!==false,noteMemory:normalizeNoteMemory(raw.noteMemory),planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open'};}
+function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book.slice(0,180)}:null;return {...defaultState(),...current,enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim().slice(0,SCENE_FORMAT_LIMIT):'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',hudScene:raw.hudScene!==false,noteMemory:normalizeNoteMemory(raw.noteMemory),storyMemory:normalizeStoryMemory(raw.storyMemory),hudRelations:raw.hudRelations!==false,planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open'};}
 // Limits of the avatar frame: the deepest zoom and the width of the stored picture in the frame.
 const AVATAR_MAX_ZOOM=5,AVATAR_WIDTH=172;
 // One set of settings for all chats. It lives in SillyTavern's own settings, not in a chat.
 // A chat keeps its own values untouched underneath, so switching the shared set off brings
 // them back. The story itself (relations, quests, memory, speakers and their colours) is never shared.
 const SHARED_KEY='maws_universal_shared';
-const SHARED_FIELDS=['display','romanceTracking','socialInfluence','sceneAuto','auditorProfileId','theme','promptOverrides','requestOverrides','sceneBreakHtml','speech','episodeOffer','reading','sceneFormat','planCheck','hudScene','noteMemory'];
+const SHARED_FIELDS=['display','romanceTracking','socialInfluence','sceneAuto','auditorProfileId','theme','promptOverrides','requestOverrides','sceneBreakHtml','speech','episodeOffer','reading','sceneFormat','planCheck','hudScene','noteMemory','storyMemory','hudRelations'];
 // The premise of one roleplay must not leak into the others.
 const CHAT_PROMPTS=['scene.premise'];
 function promptsOfChat(prompts,ofChat){return Object.fromEntries(Object.entries(prompts||{}).filter(([id])=>CHAT_PROMPTS.includes(id)===ofChat));}
@@ -1779,7 +1912,7 @@ function storyDefinitionForExport(def,q){if(!def)return null;if(['completed','fa
 function makeProfile(state,view,chatId){
  const snap=copyPlain({mysteries:view.mysteries||{},quests:view.quests,people:view.people,npcs:view.npcs,focus:view.focus,pausedFocus:!!view.pausedFocus,world:view.world,scene:view.scene,memories:view.memories,pendingOffers:(view.offers||[]).filter(o=>view.quests[o.quest]?.status==='locked'&&!o.choice).map(o=>({quest:o.quest,createdAt:o.createdAt||null}))});
  for(const q of Object.values(snap.quests)){if(['completed','failed','declined','discontinued','removed'].includes(q.status)){q.steps=[];q.history=[];}}
- const draft=copyPlain(state);delete draft.identity;delete draft.sharedFrom;delete draft.ownSettings;delete draft.legacyNpcPosts;for(const [id,d] of Object.entries(draft.questOverrides||{}))if(snap.quests[id])draft.questOverrides[id]=storyDefinitionForExport(d,snap.quests[id]);delete draft.snapshot;delete draft.ledger;delete draft.offers;delete draft.romanceChoices;delete draft.profileHistory;delete draft.questArchive;delete draft.questAnchors;delete draft.seen;delete draft.expandedHistory;delete draft.timeline;delete draft.episodeOpening;
+ const draft=copyPlain(state);delete draft.identity;delete draft.hudNotes;delete draft.sharedFrom;delete draft.ownSettings;delete draft.legacyNpcPosts;for(const [id,d] of Object.entries(draft.questOverrides||{}))if(snap.quests[id])draft.questOverrides[id]=storyDefinitionForExport(d,snap.quests[id]);delete draft.snapshot;delete draft.ledger;delete draft.offers;delete draft.romanceChoices;delete draft.profileHistory;delete draft.questArchive;delete draft.questAnchors;delete draft.seen;delete draft.expandedHistory;delete draft.timeline;delete draft.episodeOpening;
  // Built-in stage prompts remain in engine; do not duplicate them in saves.
  draft.generated={};draft.detachedDefs={};
  for(const [id,d] of Object.entries(view.defs)){
@@ -1810,7 +1943,7 @@ function unnamedCharacter(name){
 }
 function project(chat,raw,until){
  const s=sanitise(chat,raw),defs=questDefs(s),quests=seedQ(defs),people=PEOPLE.map(p=>({...p})),npcs=[];const obj=Object.fromEntries([...people,...npcs].map(p=>[p.id,p]));const imported=s.snapshot&&until>=s.snapshot.baseIndex?s.snapshot:null;const replayFrom=imported?imported.baseIndex:-1;const calendarAt=i=>rpCalendar(chat,i,imported?{index:replayFrom,scene:imported.data.scene}:null,s.sceneFormat,s.hudScene!==false);
- const view={display:s.display||{},noteMemory:s.noteMemory,romanceTracking:s.romanceTracking!==false,socialInfluence:s.socialInfluence,promptOverrides:s.promptOverrides||{},defs,quests,people,npcs,persons:obj,focus:null,pausedFocus:false,world:{investigation:[]},scene:{...START_SCENE,present:[...START_SCENE.present]},offers:[],at:until,deltas:{},questDeltas:{},completions:[],memories:[],news:[],lastSkip:null,romanceHistory:{},director:[],messages:[],contacts:[],romanceOffers:[],retiredIds:s.retiredIds||[]};
+ const view={display:s.display||{},noteMemory:s.noteMemory,storyMemory:s.storyMemory,questSummaries:s.questSummaries||{},romanceTracking:s.romanceTracking!==false,socialInfluence:s.socialInfluence,promptOverrides:s.promptOverrides||{},defs,quests,people,npcs,persons:obj,focus:null,pausedFocus:false,world:{investigation:[]},scene:{...START_SCENE,present:[...START_SCENE.present]},offers:[],at:until,deltas:{},questDeltas:{},completions:[],memories:[],news:[],lastSkip:null,romanceHistory:{},director:[],messages:[],contacts:[],romanceOffers:[],retiredIds:s.retiredIds||[]};
  if(imported){const snap=imported.data;Object.assign(quests,safeQuestRecords(copyPlain(snap.quests||{})));people.splice(0,people.length,...copyPlain(snap.people||people));npcs.splice(0,npcs.length,...copyPlain(snap.npcs||npcs));for(const k of Object.keys(obj))delete obj[k];for(const p of [...people,...npcs])if(safeObjectKey(p?.id))obj[p.id]=p;view.focus=snap.focus||null;view.pausedFocus=!!snap.pausedFocus;view.world={investigation:copyPlain(snap.world?.investigation||[])};view.scene=copyPlain(snap.scene||view.scene);view.memories=copyPlain(snap.memories||[]);}
  view.identity=s.identity||{};
  const pendingCast=new Map(),dismissedCast=new Set(),castIds=new Map();
@@ -1827,6 +1960,16 @@ function project(chat,raw,until){
  }
  for(const e of s.ledger)if(e.anchor.id>replayFrom&&e.anchor.id<=until||imported&&e.anchor.id===replayFrom&&e.anchor.id<=until)evs.push({...e});
 
+ const hud=s.hudRelations!==false&&tracks(s,'relations')?hudReader(s.identity,s.hudNotes):null,hudKnown=[];let hudLast=-1,hudGapSeen=0;
+ if(hud)for(let i=replayFrom+1;i<=until&&i<chat.length;i++){
+  if(!chat[i]||chat[i].is_user||mawsExternalPost(chat[i]))continue;
+  const list=hud.read(chat[i],i);if(!list.length)continue;
+  hudGapSeen=hudLast<0?0:assistantTurnsAfter(chat,hudLast,i);hudLast=i;evs.push({kind:'hudTrust',list,anchor:{id:i,sig:fp(chat[i])},serial:-1});
+ }
+ // A HUD that comes once in several replies is waited for as long as it took the last time.
+ view.hudRelations=hudLast>=0&&assistantTurnsAfter(chat,hudLast,until)<Math.max(3,Math.min(10,hudGapSeen)+1);
+ // The correction itself waits longer: the next HUD may be the very one that has to take it.
+ view.hudAwaited=hudLast>=0&&assistantTurnsAfter(chat,hudLast,until)<=10;
  evs.sort((a,b)=>a.anchor.id-b.anchor.id||a.serial-b.serial);
  const activeName=view.identity.character;
  const isLeadName=name=>!!activeName&&characterKey(roleplayName(name))===characterKey(activeName);
@@ -1855,6 +1998,54 @@ function project(chat,raw,until){
  const suppressed=new Set(s.suppressed||[]),manualFields=new Map(),manualRemoved=new Set();
  const guarded=(person,field,at)=>manualFields.has(person+':'+field)&&assistantTurnsAfter(chat,manualFields.get(person+':'+field),at)<3;
  const guardFields=(person,at,fields)=>{for(const f of fields)manualFields.set(person+':'+f,at);};
+ // The HUD is the main one, except for what the player has set in MAWS by hand: that stays until the HUD
+ // comes to it, and what the characters lose meanwhile still counts.
+ const HUD_NEAR=5;
+ const takeHud=(p,x,at)=>{
+  if(Number.isFinite(x.v)){
+   const before=p.score,was=p.hudScore,first=!Number.isFinite(was);
+   if(!p.hudWish||x.hand)p.score=x.v;
+   else if(Math.abs(x.v-p.score)<=HUD_NEAR||!first&&(was-p.score)*(x.v-p.score)<0)p.score=x.v;
+   else if(!first&&Math.abs(x.v-p.score)>Math.abs(was-p.score))p.score=clamp(p.score+x.v-was,-100,100);
+   if(p.score===x.v)delete p.hudWish;
+   p.hudScore=x.v;p.hudAt=at;p.hudHand=!!x.hand;
+   if(!first)noteChange(view,p.id,before,p.score,at,until);
+  }
+  const rel=hudStatus(x.rel);
+  if(rel){
+   const changed=p.hudStatus!==undefined&&characterKey(p.hudStatus)!==characterKey(rel);
+   if(!p.hudStatusWish||changed&&(!guarded(p.id,'relationshipStatus',at)||characterKey(rel).includes(characterKey(p.relationshipStatus)))){p.relationshipStatus=rel;delete p.hudStatusWish;}
+   p.hudStatus=rel;p.hudStatusAt=at;
+  }
+ };
+ // A person added later than the HUD first wrote about them.
+ const greetHud=(p,at,score,status)=>{
+  const x=hud&&hudKnown.findLast(x=>hud.owner(x.name,Object.values(obj))===p);
+  if(hud&&score&&score!==x?.v)p.hudWish=true;
+  if(hud&&status&&status!=='Знакомство')p.hudStatusWish=true;
+  if(x)takeHud(p,{...x,hand:false},at);
+ };
+ // The form always sends the number and the status: a field left as it was is no wish.
+ const untouched=(val,key)=>val.was?.[key]!==undefined&&val.was[key]===val[key];
+ // The HUD has said nothing about this person yet; when it does, the word of the player stays.
+ const editBeforeHud=(p,val)=>{
+  if(!hud)return;
+  if(Number.isFinite(val.score)&&!untouched(val,'score')&&clamp(Math.round(val.score),-100,100)!==p.score)p.hudWish=true;
+  if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()&&!untouched(val,'relationshipStatus')&&cleanRelationStatus(val.relationshipStatus)!==cleanRelationStatus(p.relationshipStatus))p.hudStatusWish=true;
+ };
+ // What the player has typed over the number of the HUD. Returns the fields that were really changed.
+ const editOverHud=(p,val,at)=>{
+  const later=p.hudAt===at&&Number.isFinite(val.hud)&&val.hud!==p.hudScore&&(p.hudHand||!s.hudNotes),keys=[];
+  if(Number.isFinite(val.score)&&!later&&!untouched(val,'score')){
+   const score=clamp(Math.round(val.score),-100,100);
+   if(score!==p.score){p.score=score;keys.push('score');if(score===p.hudScore)delete p.hudWish;else p.hudWish=true;}
+  }
+  if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()&&!untouched(val,'relationshipStatus')){
+   const status=cleanRelationStatus(val.relationshipStatus);
+   if(status!==p.relationshipStatus&&!(status==='Знакомство'&&!p.relationshipStatus)){p.relationshipStatus=status;p.hudStatusWish=true;keys.push('relationshipStatus');}
+  }
+  return keys;
+ };
  const engaged={};const revive=()=>{};
  
  function activateRomanceOffers(i){for(const o of romanceOffers){if(o.anchor.id>=i)continue;const p=obj[o.person];if(!p||!people.includes(p)||p.romance||p.romanceClosed)continue;const answered=chat.some((m,j)=>j>o.anchor.id&&j<=i&&user(m));const nextBot=chat.some((m,j)=>j>o.anchor.id&&j<=i&&asst(m));if(answered&&nextBot){if(o.choice==='accept'){p.romance={status:'Открыта',interest:clamp(p.score,0,100),trust:0,attraction:0,love:0,care:0,ever90:false,lastGifts:[],history:[],initiatives:[]};p.romanceThought='Новые чувства ещё только осознаются.';}else if(o.choice==='decline'){p.romanceClosed=true;}}}}
@@ -1863,6 +2054,14 @@ function project(chat,raw,until){
  const narratorProgress=new Set(['goalProof','audit','cp','recon','arcEvent','end']);
  let previousAid=-1;
  for(const ev of evs){const aid=ev.anchor.id;if(aid!==previousAid){activateRomanceOffers(aid);previousAid=aid;}
+  if(ev.kind==='hudTrust'){
+   for(const x of ev.list){
+    const at=hudKnown.findIndex(y=>characterKey(y.name)===characterKey(x.name)),old=at<0?null:hudKnown.splice(at,1)[0];
+    hudKnown.push({...old,...x,rel:x.rel||old?.rel||''});
+    const person=hud.owner(x.name,Object.values(obj));if(person&&person.hudAt!==aid&&person.hudStatusAt!==aid)takeHud(person,x,aid);
+   }
+   continue;
+  }
   if(ev.person)ev.person=castIds.get(ev.person)||(isLeadName(ev.person)?leadId:idForName(ev.person,obj));
   if(ev.serial===0&&narratorProgress.has(ev.kind)){
    const start=questStarts.get(ev.quest);
@@ -1938,7 +2137,7 @@ function project(chat,raw,until){
    }
   }
   else if(ev.kind==='relationshipStatus'&&p&&!p.hidden){
-   if(typeof ev.label==='string'&&ev.label.trim()&&!guarded(ev.person,'relationshipStatus',aid)){p.relationshipStatus=cleanRelationStatus(ev.label);p.relationshipStatusAt=aid;}
+   if(typeof ev.label==='string'&&ev.label.trim()&&p.hudStatusAt!==aid&&!guarded(ev.person,'relationshipStatus',aid)){p.relationshipStatus=cleanRelationStatus(ev.label);p.relationshipStatusAt=aid;}
   }
   else if(ev.kind==='castRole'&&p){
    const isMain=people.includes(p),target=ev.to==='main';
@@ -1960,6 +2159,7 @@ function project(chat,raw,until){
    if(ev.candidateKey)pendingCast.delete(ev.candidateKey);
    pendingCast.delete(characterKey(name));
    guardFields(ev.person,aid,['name','short','gender','fixed','role','score','relationshipStatus']);
+   greetHud(npc,aid,npc.score,npc.relationshipStatus);
   }
   else if(ev.kind==='npc'||ev.kind==='npcCandidate'){
    const name=String(ev.name||'').trim(),key=characterKey(name);
@@ -1975,12 +2175,12 @@ function project(chat,raw,until){
     continue;
    }
    if(ev.kind==='npcCandidate')continue;
-   if(!obj[ev.person]){const npc={id:ev.person,name:ev.name,short:'Персонаж истории',fixed:ev.fixed,role:['Протагонист','NPC','Антагонист'].includes(ev.role)?ev.role:'NPC',score:0,note:'',tags:[],met:true,hidden:false};npcs.push(npc);obj[ev.person]=npc;}
+   if(!obj[ev.person]){const npc={id:ev.person,name:ev.name,short:'Персонаж истории',fixed:ev.fixed,role:['Протагонист','NPC','Антагонист'].includes(ev.role)?ev.role:'NPC',score:0,note:'',tags:[],met:true,hidden:false};npcs.push(npc);obj[ev.person]=npc;greetHud(npc,aid);}
    else{obj[ev.person].met=true;if(!guarded(ev.person,'fixed',aid)&&!String(obj[ev.person].fixed||'').trim()&&String(ev.fixed||'').trim())obj[ev.person].fixed=ev.fixed;}
   }
   else if(ev.kind==='alias'&&p){if(!guarded(ev.person,'name',aid))p.name=ev.name;if(['Протагонист','NPC','Антагонист'].includes(ev.role)&&!guarded(ev.person,'role',aid))p.role=ev.role;p.met=true;}
   else if(ev.kind==='merge'&&obj[ev.person]&&obj[ev.target]){const source=obj[ev.person],target=obj[ev.target];target.note=(target.note+' · '+source.name+' — та же личность.').trim();source.hidden=true;source.mergedInto=ev.target;}
-  else if((ev.kind==='rel'||ev.kind==='social')&&p&&!p.hidden){if(guarded(ev.person,'score',aid))continue;const before=p.score;p.score=clamp(p.score+ev.delta,-100,100);noteChange(view,ev.person,before,p.score,aid,until);}
+  else if((ev.kind==='rel'||ev.kind==='social')&&p&&!p.hidden){if(p.hudAt===aid||guarded(ev.person,'score',aid))continue;const before=p.score;p.score=clamp(p.score+ev.delta,-100,100);noteChange(view,ev.person,before,p.score,aid,until);}
   else if((ev.kind==='rom'||ev.kind==='romAudit')&&s.romanceTracking!==false&&p?.romance&&['interest','trust','attraction','love'].includes(ev.scale)){
    const r=p.romance,prev=r[ev.scale];r[ev.scale]=clamp(prev+ev.delta,ev.scale==='interest'||ev.scale==='trust'?-100:0,100);
    if(ev.scale==='interest'&&ev.delta>0&&r.ever90&&r.love>=75)r.care=(r.care||0)+ev.delta;
@@ -2007,13 +2207,16 @@ function project(chat,raw,until){
   else if(ev.kind==='mainEdit'&&p){
   const val=ev.value;
   if(val&&typeof val==='object'){
-   const before=p.score,keys=[];
-   if(Number.isFinite(val.score)){p.score=clamp(Math.round(val.score),-100,100);keys.push('score');}
-   if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}
+   const before=p.score,over=Number.isFinite(p.hudScore)||p.hudStatus!==undefined,keys=over?editOverHud(p,val,aid):[];
+   if(!over){
+    editBeforeHud(p,val);
+    if(Number.isFinite(val.score)){p.score=clamp(Math.round(val.score),-100,100);keys.push('score');}
+    if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}
+   }
    if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);noteChange(view,ev.person,before,p.score,aid,until);}
   }else if(typeof ev.fixed==='string'){p.fixed=cleanNpcAppearance(ev.fixed);manualFields.set(ev.person+':fixed',aid);}
  }
-  else if(ev.kind==='npcEdit'&&p){const val=ev.value||{},before=p.score,keys=[];for(const k of ['name','short','gender','fixed','note'])if(val[k]!==undefined){p[k]=String(val[k]).slice(0,k==='fixed'?NPC_APPEARANCE_LIMIT:k==='note'?240:k==='short'?120:180);keys.push(k);}if(['Протагонист','NPC','Антагонист'].includes(val.role)){p.role=val.role;keys.push('role');}if(Number.isFinite(val.score)){p.score=clamp(val.score,-100,100);keys.push('score');}if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);}noteChange(view,ev.person,before,p.score,aid,until);}
+  else if(ev.kind==='npcEdit'&&p){const val=ev.value||{},before=p.score,keys=[];for(const k of ['name','short','gender','fixed','note'])if(val[k]!==undefined){p[k]=String(val[k]).slice(0,k==='fixed'?NPC_APPEARANCE_LIMIT:k==='note'?240:k==='short'?120:180);keys.push(k);}if(['Протагонист','NPC','Антагонист'].includes(val.role)){p.role=val.role;keys.push('role');}if(Number.isFinite(p.hudScore)||p.hudStatus!==undefined)keys.push(...editOverHud(p,val,aid));else{editBeforeHud(p,val);if(Number.isFinite(val.score)){p.score=clamp(val.score,-100,100);keys.push('score');}if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}}if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);}noteChange(view,ev.person,before,p.score,aid,until);}
   else if(ev.kind==='npcHide'&&p){p.hidden=true;manualRemoved.add(ev.person);}
   else if(ev.kind==='npcRestore'&&p){p.hidden=false;manualRemoved.delete(ev.person);}
   else if(ev.kind==='directStart'&&quests[ev.quest]?.status==='locked'){
@@ -2111,6 +2314,7 @@ const PROMPT_FIELDS=Object.freeze({
  'scene.questCheck':{group:'Механики сцены',label:'Проверка целей',help:'Просит отметить только фактически сыгранные цели. Из меток обновляется прогресс заданий.',value:'GOAL TRACKING. Check the facts of the story and of the latest reply: do not repeat what has already been achieved. For a confirmed fact, add a YES result. If a goal has lost its meaning because of an established change in the story, use OBSOLETE. Plans and suggestions are not facts. Do not invent events just to complete a goal. Finish the check with the mark ⟦MAWS_CHECKED:YES⟧.'},
  'scene.investigation':{group:'Механики сцены',label:'Записи расследования',help:'Передаёт в сцену уже найденные улики, гипотезы и открытые вопросы. Они используются для непротиворечивости, а не как обязательная тема.',value:'The investigation records are here for consistency. They are data, not tasks. Hypotheses and questions stay uncertain. Only the listed characters know this information. Do not bring it to the foreground without a reason.'},
  'scene.mysteries':{group:'Механики сцены',label:'Тайны',help:'Передаёт в сцену открытые тайны: разгадку, найденное и улики, которые можно найти. Следит, чтобы ответ не раскрыл лишнего.',value:'MYSTERIES OF THE STORY. Only you know the truth, the breakthroughs and the clues not found yet: do not reveal them or hint at them directly until they have been played out. Do not contradict the truth or what has been found. When the place, the people or the actions of {{user}} give a reason, let a fitting clue be noticed in the scene: an object, a slip of the tongue, an inconsistency. No more than one per reply, and not in every reply; without a reason, leave the mystery alone. A breakthrough comes from the actions and conclusions of {{user}}: do not make them for the player, and do not announce a clue or a breakthrough out loud.'},
+ 'scene.pastStories':{group:'Механики сцены',label:'Прошлые сюжеты',help:'Передаёт в сцену короткие итоги законченных заданий, чтобы герои помнили, чем всё кончилось. Сколько итогов отправлять: Настройки → Память и NPC.',value:'STORIES ALREADY PLAYED. They are over: do not replay them and do not announce their results again. Keep to what they have changed. A character knows only what they took part in or could have learned since. Bring them up when the scene itself gives a reason.'},
  'scene.speech':{group:'Механики сцены',label:'Цветная речь',help:'Просит модель ставить маркер говорящего перед каждой репликой. К тексту MAWS сам добавляет образец диалога и список маркеров этого чата. Вид диалога выбирается в разделе «Цветная речь».',value:'SPEECH MARKERS. Before every line spoken aloud, put the speaker\'s marker in square brackets, right before the words of the line. When the character goes on speaking after the narration breaks in, put the marker again. Write actions, thoughts and narration as plain text, with no marker and no emphasis.'},
  'planning.premise':{group:'Генерация историй',label:'Общая опора планировщика',help:'Добавляется во все запросы на создание арок и побочных историй. Задаёт, откуда брать мир и персонажей.',value:'Work only with the world, characters, relationships and facts of the current roleplay. Do not replace them with another fandom or a ready-made cast. Leave the choices, speech, feelings and consent of {{user}} to the player.'},
  'planning.main':{group:'Генерация историй',label:'Основная арка',help:'Из пожелания игрока, памяти и сыгранных постов создаёт план следующей крупной истории, её цели и варианты развязки. Целей столько, сколько нужно масштабу.',value:'Propose the next main arc of the current roleplay. Choose one thread that there is already a reason to return to, and create a next step of a fitting scale. The scale decides how many observable goals there are: a quiet day or a personal matter takes 1–3, an ordinary arc 3–6, a large event with many sides or stages 7–12. Do not squeeze a large event into a few goals and do not stretch a small one. If the player names a number, follow it. Each goal can be reached in different ways. Separately give alternative signs that the arc is over, as many as there are real ways it can end: one for a simple matter, several for a contested one. Do not make an agreement with an NPC a goal in itself.'},
@@ -2201,6 +2405,72 @@ function sceneLine(scene,source=null){
 }
 const SCENE_PARTS={dateISO:'date',dateText:'date',present:'attendance'};
 function sceneFacts(scene,source){return Object.fromEntries(Object.entries(scene||{}).filter(([key])=>tracks(source,SCENE_PARTS[key]||key)).map(([key,value])=>[key,typeof value==='string'&&value===START_SCENE[key]?null:value]));}
+// What the player has set in MAWS and the HUD does not show yet.
+function hudWishes(v){
+ if(!tracks(v,'relations'))return '';
+ const player=v.identity?.player||'{{user}}';
+ return [...v.people,...(tracks(v,'npcs')?v.npcs:[])].filter(p=>p.met&&!p.hidden).map(p=>{
+  const number=p.hudWish&&p.hudScore!==p.score?'trust towards '+player+' is '+p.score+(Number.isFinite(p.hudScore)?' (the HUD still says '+p.hudScore+')':''):'';
+  const status=p.hudStatusWish&&characterKey(p.hudStatus||'')!==characterKey(p.relationshipStatus)?'relationship with '+player+' is «'+p.relationshipStatus+'»':'';
+  return number||status?'«'+p.name+'»: '+[number,status].filter(Boolean).join(', '):'';
+ }).filter(Boolean).slice(0,8).join('; ');
+}
+// The HUD can be written by a request of its own, right after the reply or by a button. Its extension builds that
+// request without the prompts of others, so the correction is put into the request itself.
+const HUD_TASK_END=/<\/hud_(?:instructions|turn)>/g;
+function hudRequestBody(body,wishesFor){
+ // The schema of trust or relations is only in the task of a whole HUD, not in the one of a phone or a chat.
+ if(typeof body!=='string'||!body.includes('<hud_instructions>')||!/\\"(?:Tr|Rl)\\": *\\"\[/.test(body)||body.includes('CORRECTED BY THE PLAYER'))return body;
+ let data;try{data=JSON.parse(body);}catch(_e){return body;}
+ const cells=[];
+ if(Array.isArray(data?.messages))for(const m of data.messages){
+  if(typeof m?.content==='string')cells.push([m,'content']);
+  else if(Array.isArray(m?.content))for(const part of m.content)if(typeof part?.text==='string')cells.push([part,'text']);
+ }else if(typeof data?.prompt==='string')cells.push([data,'prompt']);
+ const at=cells.findLastIndex(([cell,key])=>/<hud_(?:instructions|turn)>/.test(cell[key])&&cell[key].search(HUD_TASK_END)>=0);
+ if(at<0)return body;
+ const [cell,key]=cells[at],text=cell[key],start=Math.max(text.lastIndexOf('<hud_instructions>'),text.lastIndexOf('<hud_turn>')),end=[...text.matchAll(HUD_TASK_END)].at(-1);
+ if(end.index<start)return body;
+ const wishes=wishesFor(cells.slice(0,at).map(([c,k])=>c[k]).concat(text.slice(0,start)).join('\n'));
+ if(!wishes)return body;
+ const cut=end.index+end[0].length;
+ cell[key]=text.slice(0,cut)+'\nCORRECTED BY THE PLAYER. This is now true, write it into Tr and Rl of these characters instead of the old values: '+wishes+'.'+text.slice(cut);
+ return JSON.stringify(data);
+}
+// The reply a HUD is being written for: the one whose text stands right before the task.
+function hudRequestTarget(chat,before){
+ const flat=x=>String(x).replace(/\s+/g,' ').trim(),story=flat(mawsRpText(before));
+ // The old block is cut out whatever it looks like: in the middle of a line, or broken off at the end.
+ const reply=mes=>flat(mawsRpText(mes).replace(HUD_DATA,'').replace(/\[HUD\](?=\s*(?:\x60{3}(?:json|yaml)?\s*)?\{)[\s\S]*$/i,''));
+ let best=-1,far=300,size=0;
+ for(let i=chat.length-1;i>=0;i--){
+  if(!asst(chat[i]))continue;
+  const text=reply(chat[i].mes);if(!text)continue;
+  const near=story.slice(-text.length-far),at=near.lastIndexOf(text);if(at<0)continue;
+  const gap=near.length-at-text.length;
+  // «Да.» may also be the end of a longer reply: the longer one is meant.
+  if(gap<far||gap===far&&text.length>size){far=gap;best=i;size=text.length;}
+  if(!gap&&size>200)break;
+ }
+ return best;
+}
+// The card is drawn anew when the HUD of the post arrives: what the player is typing at that moment stays.
+function repaintPanel(panel,html){
+ const fields=()=>[...panel.querySelectorAll('.mw-editform [name],[data-action="npcSearch"]')];
+ const key=x=>JSON.stringify([x.form?.dataset.form,x.form?.dataset.person,x.form?.dataset.quest,x.name||x.dataset.action]);
+ const initial=x=>x.options?([...x.options].find(o=>o.defaultSelected)||x.options[0])?.value:x.defaultValue;
+ const typed=new Map(fields().filter(x=>x.form&&x.type!=='checkbox'&&x.value!==initial(x)).map(x=>[key(x),x.value]));
+ const active=fields().find(x=>x===doc.activeElement),held=active&&key(active);let from=null,to=null;
+ try{from=active?.selectionStart??null;to=active?.selectionEnd??null;}catch(_e){}
+ panel.innerHTML=html;
+ if(!typed.size&&!held)return;
+ for(const x of fields()){
+  const id=key(x);if(typed.has(id))x.value=typed.get(id);
+  if(id!==held)continue;
+  x.focus({preventScroll:true});
+  if(from!==null)try{x.setSelectionRange(from,to);}catch(_e){}
+ }
+}
 function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
  const npcs=tracks(v,'npcs'),quests=tracks(v,'quests'),relations=tracks(v,'relations');
  const lines=[
@@ -2209,7 +2479,7 @@ function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
   promptValue(v,'scene.premise'),
   promptValue(v,'scene.pacing'),
   tracks(v,'investigation')?investigationPrompt(v,chat):'',
-  ...[mysteryPrompt(v,chat)].filter(Boolean),
+  ...[mysteryPrompt(v,chat),quests?pastStoriesPrompt(v,chat):''].filter(Boolean),
   sceneLine(v.scene,v),
   quests?'Quests are started by the player with buttons. NPCs may naturally offer help and things to do together without starting a quest.':'',
   v.identity?.character?'The character of the active card is named '+JSON.stringify(v.identity.character)+'. Use this name for that character; the others may not know it yet in the story.':'',
@@ -2237,7 +2507,10 @@ function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
  for(const [qid,q] of questList.filter(([id,q])=>v.defs[id]?.type==='main'&&['completed','failed','discontinued'].includes(q.status)&&!q.consequencePublished).slice(0,3)){
   lines.push('CONSEQUENCES of «'+v.defs[qid].title+'»: the established outcome may show up through a conversation, a message or local news when the time in the story is right. What is public spreads quickly, what is hidden only after it is discovered. Once it has really appeared, add ⟦MAWS_CONSEQUENCE:'+qid+'⟧.');
  }
- const actors=relations?[...v.people,...(npcs?v.npcs:[])].filter(p=>p.met&&!p.hidden).slice(0,12):[];
+ const actors=relations?[...v.people,...(npcs?v.npcs:[])].filter(p=>p.met&&!p.hidden&&!(v.hudRelations&&Number.isFinite(p.hudScore))).slice(0,12):[];
+ // The model already writes the attitude into the HUD: it is not asked for the same thing twice.
+ const wishes=v.hudAwaited?hudWishes(v):'';
+ if(wishes)lines.push('CORRECTED BY THE PLAYER. This is now true, play by it: '+wishes+'. If this request also asks you for a [HUD] block, write the same there instead of the old values. If it does not, add no block.');
  if(actors.length)lines.push('When the attitude towards {{user}} changes meaningfully, add ⟦MAWS_SOCIAL:ID:+N⟧ or ⟦MAWS_SOCIAL:ID:-N⟧, N from 1 to 8. No change, no mark. ID: '+actors.map(p=>p.id).join(', ')+'.');
  const checks=questCheckPrompt(v,!!opening);if(checks)lines.push(checks);
  const speech=speechPrompt(speakers,chat);if(speech)lines.push(speech);
@@ -2391,7 +2664,7 @@ function openNpcCandidate(key){
   ui.search='';closeWorkflow();redraw();
  };
 }
-function storyContext(v){const mysteries=mysteryContext(v);return {identity:v.identity,scene:sceneFacts(v.scene,v),world:v.world,...(mysteries.length?{mysteries}:{}),notes:v.memories.map(m=>m.text),people:[...v.people,...v.npcs].filter(p=>p.met&&!p.hidden).map(p=>({id:p.id,name:p.name,relationship:tracks(v,'relations')?p.relationshipStatus:undefined,note:p.note})),stories:Object.entries(v.quests).filter(([,q])=>q.status!=='locked').map(([id,q])=>({id,title:v.defs[id]?.title,thread:v.defs[id]?.thread,status:q.status,summary:q.summary,confirmed:(q.arcs||[]).flatMap(a=>a.goals.filter(g=>g.status==='done').map(g=>g.title))}))};}
+function storyContext(v){const mysteries=mysteryContext(v),told=new Map(storiesForModel(v).map(x=>[x.id,x.outcome]));return {identity:v.identity,scene:sceneFacts(v.scene,v),world:v.world,...(mysteries.length?{mysteries}:{}),notes:v.memories.map(m=>m.text),people:[...v.people,...v.npcs].filter(p=>p.met&&!p.hidden).map(p=>({id:p.id,name:p.name,relationship:tracks(v,'relations')?p.relationshipStatus:undefined,note:p.note})),stories:Object.entries(v.quests).filter(([,q])=>q.status!=='locked').map(([id,q])=>FINISHED_STORY.includes(q.status)&&!told.has(id)?{id,title:v.defs[id]?.title,thread:v.defs[id]?.thread,status:q.status}:({id,title:v.defs[id]?.title,thread:v.defs[id]?.thread,status:q.status,summary:told.get(id)||q.summary,confirmed:(q.arcs||[]).flatMap(a=>a.goals.filter(g=>g.status==='done').map(g=>g.title))}))};}
 // The lorebooks of the chat and of its characters.
 async function chatLorebooks(c){
  const names=[],chatBook=mawsWorldApi('getChatWorldbookName'),charBooks=mawsWorldApi('getCharWorldbookNames');
@@ -2675,10 +2948,11 @@ const openMysteries=v=>Object.keys(v.mysteryDefs||{}).filter(id=>v.mysteries[id]
 // A long story collects dozens of notes. The model gets the latest ones and, of the older ones, those that
 // belong to what is happening now: found by meaning when Vector Storage is switched on, by words otherwise.
 const NOTE_LIMITS={last:100,near:50};
-function normalizeNoteMemory(raw){
+function normalizeNoteMemory(raw,last=10,near=5){
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{},whole=(key,fallback)=>Number.isInteger(x[key])&&x[key]>=0?Math.min(x[key],NOTE_LIMITS[key]):fallback;
- return {last:whole('last',10),near:whole('near',5),vectors:x.vectors===true};
+ return {last:whole('last',last),near:whole('near',near),vectors:x.vectors===true};
 }
+const normalizeStoryMemory=raw=>normalizeNoteMemory(raw,3,3);
 // The only addresses the search by meaning may go to: the server of the Tavern itself.
 const VECTOR_ADDRESSES=Object.freeze({list:'/api/vector/list',insert:'/api/vector/insert',query:'/api/vector/query',delete:'/api/vector/delete',purge:'/api/vector/purge',embed:'/api/backends/kobold/embed'});
 // Mystery → ids of its older notes, the closest first. Null until Vector Storage has answered.
@@ -2699,6 +2973,33 @@ function noteFocus(v,chat=[]){
  const focus=planFocus(v,chat.slice(-4).map(m=>({text:dropMarks(mawsRpText(m?.mes)).slice(-4000)})));
  for(const word of focus.keys())if(word.length<3)focus.delete(word);
  return focus;
+}
+// Finished stories go to the model the same way: the latest ones always, the older ones when the scene is about them.
+const FINISHED_STORY=['completed','failed','discontinued'],PAST_STORIES='@stories',STORY_OUTCOME_ROOM=600;
+function storyOutcome(text){
+ const whole=String(text||'').replace(/\s+/g,' ').trim();
+ if(/^История завершена\. Подробности определяются/.test(whole))return '';
+ if(whole.length<=STORY_OUTCOME_ROOM)return whole;
+ const cut=whole.slice(0,STORY_OUTCOME_ROOM),end=Math.max(...['. ','! ','? ','… '].map(x=>cut.lastIndexOf(x)));
+ return end>STORY_OUTCOME_ROOM/2?cut.slice(0,end+1):cut.replace(/\s+\S*$/,'')+'…';
+}
+function pastStories(v){
+ const at=new Map((v.completions||[]).map(x=>[x.id,x.at]));
+ return Object.entries(v.quests||{}).filter(([id,q])=>FINISHED_STORY.includes(q.status)&&v.defs?.[id])
+  .map(([id,q],i)=>({id,q,i,at:at.get(id)??-1,date:String(q.endedAt?.date||'')}))
+  .sort((a,b)=>a.at-b.at||(a.date<b.date?-1:a.date>b.date?1:a.i-b.i))
+  .map(({id,q})=>{
+   const title=String(v.defs[id].title||id),outcome=storyOutcome(savedSummary(v,id)||q.summary);
+   return {id,title,status:q.status,outcome,text:title+(outcome?'. '+outcome:''),knownBy:[]};
+  });
+}
+function storiesForModel(v,chat=[],matches=noteMatches){
+ const notes=pastStories(v);if(!notes.length)return [];
+ return notesForModel(PAST_STORIES,{notes},normalizeStoryMemory(v.storyMemory),noteFocus(v,chat),matches);
+}
+function pastStoriesPrompt(v,chat=[]){
+ const list=storiesForModel(v,chat);if(!list.length)return '';
+ return (promptValue(v,'scene.pastStories')+' '+JSON.stringify(list.map(x=>({title:x.title,ended:x.status,...(x.outcome?{outcome:x.outcome}:{})})))).trim();
 }
 function mysteryFacts(def,state,v,focus=noteFocus(v)){
  const played=def.steps.filter(x=>state.marks[x.id]?.state==='done').map(x=>x.reveal);
@@ -3641,7 +3942,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={VECTOR_ADDRESSES,vectorSettings,noteNumber,normalizeNoteMemory,notesForModel,noteFocus,rankedEntries,storyOver,storyIdeasPrompt,readStoryIdeas,mysteryNotesHtml,brokenMarks,mendMarks,dropMarks,parsedTags,hudScene,withHud,hudDate,followHud,sceneLine,sceneBarHtml,openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
+ const api={hudWishes,hudRequestBody,hudRequestTarget,pastStories,storiesForModel,normalizeStoryMemory,storyContext,hudCast,hudNotes,hudStatus,hudReader,findNotes,VECTOR_ADDRESSES,vectorSettings,noteNumber,normalizeNoteMemory,notesForModel,noteFocus,rankedEntries,storyOver,storyIdeasPrompt,readStoryIdeas,mysteryNotesHtml,brokenMarks,mendMarks,dropMarks,parsedTags,hudScene,withHud,hudDate,followHud,sceneLine,sceneBarHtml,openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -3702,8 +4003,7 @@ function mwBindDirectButtons(panel,messageId){
  }
 }
 
-const viewCache={scope:'',meta:'',views:new Map(),checkedChat:null,checkedLength:-1,tailSignature:'',revision:-1};
-const viewStateMeta=new WeakMap();
+function hudMark(msg){const cast=hudCast(msg);return cast?'|'+(cast.sig||=hash(JSON.stringify(cast.people))):'';}
 function cachedProject(c,s,id){
  const chat=c.chat||[],scope=currentScope(c);
  let meta=viewStateMeta.get(s);
@@ -3714,7 +4014,8 @@ function cachedProject(c,s,id){
  }
  // Most UI and HUD events leave chat contents unchanged. Never hash all its
  // messages to answer whether a cached projection is still valid.
- const tail=chat.length?contentFp(chat[chat.length-1]):'';
+ // The HUD is no part of the story text, but its numbers are part of the view.
+ const tail=chat.length?contentFp(chat[chat.length-1])+hudMark(chat[chat.length-1]):'';
  if(viewCache.checkedChat!==chat||viewCache.revision!==mawsChatRevision||chat.length<viewCache.checkedLength){
   viewCache.views.clear();
  }else if(chat.length>viewCache.checkedLength){
@@ -3747,12 +4048,12 @@ function read(c){
  const chat=c.chat||[],scope=currentScope(c);
  const tailSig=chat.length?contentFp(chat[chat.length-1]):'';
  const identity=chatIdentity(c),identitySig=identity.character+'|'+identity.player;
- const shared=sharedSettings(c);
- if(readMemo&&readMemo.raw===raw&&readMemo.shared===shared&&readMemo.scope===scope&&readMemo.chat===chat&&
+ const shared=sharedSettings(c),notes=hudNotes(c);
+ if(readMemo&&(readMemo.state.hudNotes?.sig===notes?.sig)&&readMemo.raw===raw&&readMemo.shared===shared&&readMemo.scope===scope&&readMemo.chat===chat&&
     readMemo.length===chat.length&&readMemo.tailSig===tailSig&&
     readMemo.revision===mawsChatRevision&&readMemo.identitySig===identitySig)return readMemo.state;
  const state=withSharedSettings(sanitise(chat,raw),shared);
- state.identity=identity;
+ state.identity=identity;if(notes)state.hudNotes=notes;else delete state.hudNotes;
  state.legacyNpcPosts=Array.isArray(raw?.legacyNpcPosts)?raw.legacyNpcPosts:raw?chat
   .filter(m=>asst(m)&&String(m?.mes||'').includes('MAWS_NPC')&&parsedTags(m.mes).some(event=>event.kind==='npc')).map(contentFp):[];
  readMemo={raw,shared,scope,chat,length:chat.length,tailSig,revision:mawsChatRevision,identitySig,state};
@@ -3811,7 +4112,7 @@ function compactForStorage(state){
 }
 function store(c,s){
  if(!c.chatMetadata)return;
- const scope=currentScope(c),oldEnabled=c.chatMetadata[KEY]?.enabled===true,{identity,sharedFrom,...saved}=s;
+ const scope=currentScope(c),oldEnabled=c.chatMetadata[KEY]?.enabled===true,{identity,sharedFrom,hudNotes:_hud,...saved}=s;
  if(sharedFrom)keepSharedSettings(c,sharedFrom,saved);
  const persisted=compactForStorage(copyPlain(saved)),before=c.chatMetadata[KEY];
  if(before&&!readableState(before))c.chatMetadata[KEY+'_kept']=before;
@@ -3871,7 +4172,7 @@ function timelineView(c,s,id){
  v.persons=Object.fromEntries([...v.people,...v.npcs].map(p=>[p.id,p]));
  v.messageSig=fp(c.chat?.[id]);return v;
 }
-function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto,s.display,s.mysteries,s.hudScene!==false,s.noteMemory,...(s.sceneFormat?[s.sceneFormat]:[])]));}
+function semanticKey(s){return hash(JSON.stringify([s.ledger,s.offers,s.romanceChoices,s.suppressed,s.generated,s.snapshot,s.packs,s.questOverrides,s.detachedDefs,s.retiredIds,s.questCalls,s.questSummaries,s.promptOverrides,s.identity,s.legacyNpcPosts,s.romanceTracking,s.socialInfluence,s.sceneAuto,s.display,s.mysteries,s.hudScene!==false,s.noteMemory,s.storyMemory,s.hudRelations!==false,s.hudNotes?.sig,...(s.sceneFormat?[s.sceneFormat]:[])]));}
 function latestPriorRecord(c,s,id){return Object.entries(s.timeline||{}).filter(([k,r])=>+k<id&&timelineRecord(c,s,+k)).sort((a,b)=>+b[0]-+a[0])[0]||null;}
 function sceneEvidence(chat,start,id,format=''){
  let time=false,place=false,summary=false;
@@ -3931,7 +4232,7 @@ function createTimelineRecord(c,s,id,existing=timelineRecord(c,s,id)){
   const stamp=existing?.data.quests?.[qid]?.status==='active'?realTimestamp(c.chat,id):new Date().toISOString();
   if(stamp)questStartedAt[qid]=stamp;
  }
- return {sig:fp(c.chat[id]),contentSig:contentFp(c.chat[id]),data:timelineData(v),questStartedAt,sceneScanned:false};
+ return {sig:fp(c.chat[id]),contentSig:contentFp(c.chat[id]),hudSig:hudMark(c.chat[id]),data:timelineData(v),questStartedAt,sceneScanned:false};
 }
 // The scene of every post is frozen. When the player changes the wording of a scene change, the frozen
 // time and place are read again, but only where marks have appeared or gone, and never where the model has analysed the scene.
@@ -3957,11 +4258,17 @@ function remarkScenes(c,s,make=createTimelineRecord){
 }
 // The HUD often arrives after the reply: the frozen scene of that post follows it then.
 function followHud(c,s){
- if(s.hudScene===false)return false;
+ if(s.hudScene===false&&s.hudRelations===false)return false;
  let changed=false;
  for(const id of Object.keys(s.timeline||{})){
-  const msg=c.chat?.[id];if(!msg||!hudScene(msg))continue;
-  const record=timelineRecord(c,s,+id);if(!record)continue;
+  const msg=c.chat?.[id];if(!msg||!hudScene(msg)&&!hudCast(msg))continue;
+  let record=timelineRecord(c,s,+id);if(!record)continue;
+  if(s.hudRelations!==false&&record.hudSig!==undefined&&record.hudSig!==hudMark(msg)&&tracks(s,'relations')){
+   const now=cachedProject(c,s,+id),data={...record.data};
+   for(const list of ['people','npcs'])if(Array.isArray(data[list]))data[list]=data[list].map(p=>{const fresh=now.persons[p.id];if(!fresh)return p;const next={...p};for(const key of ['score','relationshipStatus','hudScore','hudWish','hudStatus'])if(fresh[key]===undefined)delete next[key];else next[key]=fresh[key];return next;});
+   data.deltas=copyPlain(now.deltas);record=s.timeline[id]={...record,data,hudSig:hudMark(msg)};changed=true;
+  }
+  if(s.hudScene===false)continue;
   const scene=withHud(record.data.scene,msg);
   if(['dateISO','dateText','time','place'].every(key=>scene[key]===record.data.scene[key]))continue;
   s.timeline[id]={...record,data:{...record.data,scene}};changed=true;
@@ -4149,7 +4456,7 @@ function queueSceneScan(force=false){
 }
 // Only the parts the player keeps are requested from the service model.
 function sceneScanInstruction(s,view,prevScene,current,messages){
- const on=key=>tracks(s,key),npcs=on('npcs'),relations=on('relations');
+ const on=key=>tracks(s,key),npcs=on('npcs'),relations=on('relations')&&!view.hudRelations;
  const shape=[on('date')&&'"dateISO":null',on('time')&&'"time":null',on('place')&&'"place":null',on('attendance')&&'"present":null',on('summary')&&'"summary":null','"met_ids":[]',npcs&&'"new_npcs":[]',relations&&'"social_changes":[]',on('investigation')&&'"investigation":[]'].filter(Boolean).join(',');
  const about=[on('attendance')&&'present — those physically present now',on('summary')&&'summary — one sentence of up to 180 characters'].filter(Boolean).join('; ');
  const scene=data=>sceneFacts(data,s);
@@ -4994,7 +5301,7 @@ async function matchNotes(c,setup,collection,groups,keep,query){
   const part=fresh.slice(i,i+setup.batch);
   await vectorCall(c,setup,'insert',{collectionId:collection,items:part.map(([key,text],k)=>({hash:key,text,index:i+k}))},part.map(x=>x[1]));
  }
- const answer=await vectorCall(c,setup,'query',{collectionId:collection,searchText:query,topK:Math.max(1,texts.size),threshold:setup.threshold},[query]);
+ const answer=await vectorCall(c,setup,'query',{collectionId:collection,searchText:query,topK:Math.max(1,stored.size-gone.length+fresh.length),threshold:setup.threshold},[query]);
  // The threshold of the Tavern applies to the metadata only: the list of hashes has everything in it.
  const order=(Array.isArray(answer?.metadata)?answer.metadata:[]).map(x=>Number(x?.hash));
  return new Map(groups.map(([id,notes])=>{
@@ -5008,19 +5315,21 @@ function noteError(err){
 }
 async function findNotes(){
  const c=ctx();if(stopped||!mawsEnabled(c))return;
- const s=read(c),v=getView(c),set=s.noteMemory;
- if(!set.vectors||!set.near||!tracks(s,'investigation')){noteMatches=null;noteDone='';return;}
- const groups=mysteriesByUse(v).slice(0,MYSTERIES_IN_FULL).map(id=>[id,olderNotes(v.mysteries[id],set)]).filter(([,notes])=>notes.length>set.near);
+ const s=read(c),v=getView(c),set=s.noteMemory,tales=s.storyMemory;
+ const byNotes=set.vectors&&set.near&&tracks(s,'investigation'),byStories=tales.vectors&&tales.near&&tracks(s,'quests');
+ if(!byNotes&&!byStories){noteMatches=null;noteDone='';return;}
+ const played=pastStories(v),groups=byNotes?mysteriesByUse(v).slice(0,MYSTERIES_IN_FULL).map(id=>[id,olderNotes(v.mysteries[id],set)]).filter(([,notes])=>notes.length>set.near):[];
+ if(byStories){const older=olderNotes({notes:played},tales);if(older.length>tales.near)groups.push([PAST_STORIES,older]);}
  if(!groups.length)return;
  const query=[v.scene.place,...sideRecentPosts(c).slice(-2).map(x=>x.text.slice(-1200))].filter(Boolean).join('\n').trim();if(!query)return;
  const scope=currentScope(c);let key='',wait=NOTE_WAIT;
  try{
   const setup=vectorSettings(c),collection=noteCollection(c.getCurrentChatId?.()||scope);
-  key=JSON.stringify([collection,setup,hash(query),hash(JSON.stringify(groups.map(([id,notes])=>[id,notes.map(x=>x.id)])))]);
+  key=JSON.stringify([collection,setup,hash(query),hash(JSON.stringify(groups.map(([id,notes])=>[id,notes.map(x=>[x.id,x.text])])))]);
   if(key===noteDone)return;
   if(noteJob?.key!==key){
    // A reply that has nothing to do with the search is never held up for long: the job goes on by itself.
-   const keep=new Set(Object.values(v.mysteries).flatMap(x=>x.notes.map(note=>noteNumber(note.text)))),before=noteJob?.work;
+   const keep=new Set([...Object.values(v.mysteries).flatMap(x=>x.notes),...played].map(note=>noteNumber(note.text))),before=noteJob?.work;
    // The source is still busy with the last search: it is slow, so the reply waits only a moment.
    if(before)wait=1500;
    const job={key,work:(async()=>{
@@ -5028,8 +5337,8 @@ async function findNotes(){
     const found=await matchNotes(c,setup,collection,groups,keep,query);
     if(noteJob!==job||stopped||currentScope(ctx())!==scope)return;
     noteMatches=found;noteDone=key;
-    const total=[...found.values()].reduce((n,x)=>n+Math.min(x.length,set.near),0);
-    noteStatus='Работает, источник '+setup.source+'. К последней сцене подошло старых записей: '+total+'.';
+    const total=[...found].reduce((n,[id,x])=>id===PAST_STORIES?n:n+Math.min(x.length,set.near),0);
+    noteStatus='Работает, источник '+setup.source+'. К последней сцене подошло '+[byNotes?'старых записей: '+total:'',byStories?'старых сюжетов: '+Math.min(found.get(PAST_STORIES)?.length||0,tales.near):''].filter(Boolean).join(', ')+'.';
    })()};
    noteMatches=null;noteDone='';noteJob=job;
    job.work.catch(err=>{if(noteJob===job)noteError(err);}).finally(()=>{if(noteJob===job)noteJob=null;});
@@ -5955,6 +6264,8 @@ function relationFields(score,status){
  return `<label>Шкала отношений${scoreInput(score)}</label><label class="mw-shared-edit-wide">Статус отношений своими словами${relationshipInput(status)}</label>`;
 }
 function getRomanceEnabled(){try{return read(ctx()).romanceTracking!==false;}catch(_){return true;}}
+// The number set here by hand differs from the one in the HUD card: say so instead of leaving two numbers unexplained.
+function hudGap(p){return p.hudWish&&Number.isFinite(p.hudScore)&&p.hudScore!==p.score?`<small class="mw-hud-gap" title="Это число поставлено вручную. MAWS просит модель вписать его в следующий HUD.">в HUD пока ${signed(p.hudScore)}</small>`:'';}
 function personCard(p,change,latest){
  const r=p.romance,rel=relationStatusMeta(relationshipLabel(p),p.score),style=`--mw-rel-main:${rel.main};--mw-rel-side:${rel.side};--mw-rel-icon:${rel.side};`;
  const relations=shows('relations'),thoughts=shows('thoughts');
@@ -5966,7 +6277,7 @@ function personCard(p,change,latest){
    <div class="mw-main-topline"><strong>${esc(p.name)}</strong><div class="mw-main-tools">${relations?`<span class="mw-score">${signed(p.score)} ${delta(change?.diff||0)}</span>`:''}${editButton}${roleButton}</div></div>
    <div class="mw-main-overview">${avatarControl(p,latest)}<div class="mw-main-info">${relations?`
     <div class="mw-relation-status"><span class="mw-rel-status-main"><span class="mw-rel-mark" aria-hidden="true">${rel.icon}</span><span>${esc(relationshipLabel(p))}</span></span></div>
-    <div class="mw-main-meter">${metered(p.score,change)}</div>`:''}
+    <div class="mw-main-meter">${metered(p.score,change)}</div>${hudGap(p)}`:''}
    </div></div>
    ${thoughts?`<div class="mw-character-thought"><div class="mw-thought-head"><small><span aria-hidden="true">☁</span> Мысли</small>${p.thoughtFace?`<span class="mw-thought-face">${esc(p.thoughtFace)}</span>`:''}${latest?`<button type="button" class="mw-thought-edit" data-action="settings" data-section="prompts" data-item="scene.thoughts" title="Изменить промпт для мыслей" aria-label="Изменить промпт для мыслей">${mwIcon('pencil')}</button>`:''}</div><div class="mw-thought-scroll">${esc(p.thought||'Пока нет новых мыслей.')}</div></div>`:''}
    ${rom}
@@ -5978,14 +6289,15 @@ function npcCard(p,change,latest){
  const editing=ui.npcEdit===p.id&&latest,rel=relationStatusMeta(relationshipLabel(p),p.score);
  const style=!relations?NEUTRAL_RELATION_STYLE:`--mw-rel-main:${rel.main};--mw-rel-side:${rel.side};--mw-rel-icon:${rel.side};`;
  const actions=latest?`<div class="mw-npc-tools"><button type="button" data-action="editNpc" data-person="${esc(p.id)}" title="Настроить роль, шкалу и статус отношений" aria-label="Редактировать ${esc(p.name)}">${mwIcon('pencil')}</button><button type="button" data-action="delNpc" data-person="${esc(p.id)}" title="Убрать персонажа из списка NPC" aria-label="Удалить ${esc(p.name)}">${mwIcon('trash')}</button><button type="button" class="mw-role-tool" data-action="castRole" data-person="${esc(p.id)}" data-to="main" title="Сделать главным: включить мысли и романтические линии" aria-label="Сделать ${esc(p.name)} главным">${mwIcon('castSwap')}</button></div>`:'';
- const content=`<div class="mw-npc-overview">${avatarControl(p,latest,true)}<div class="mw-npc-bio"><div class="mw-npc-short">${esc(p.short||'Персонаж истории')}</div>${String(p.fixed||'').trim()?`<div class="mw-npc-short"><b>Внешность:</b> ${esc(p.fixed)}</div>`:''}${relations?`<div class="mw-npc-relation"><span class="mw-rel-mark" aria-hidden="true">${rel.icon}</span><span>${esc(relationshipLabel(p))}</span></div>`:''}</div></div>${relations?`<div class="mw-npc-score">${metered(p.score,change,false)}<span>${signed(p.score)} ${delta(change?.diff||0)}</span></div>`:''}<div class="mw-tags"><span>${esc(p.role)}</span>${p.inactive?'<span>Неактуальный</span>':''}</div>`;
+ const content=`<div class="mw-npc-overview">${avatarControl(p,latest,true)}<div class="mw-npc-bio"><div class="mw-npc-short">${esc(p.short||'Персонаж истории')}</div>${String(p.fixed||'').trim()?`<div class="mw-npc-short"><b>Внешность:</b> ${esc(p.fixed)}</div>`:''}${relations?`<div class="mw-npc-relation"><span class="mw-rel-mark" aria-hidden="true">${rel.icon}</span><span>${esc(relationshipLabel(p))}</span></div>`:''}</div></div>${relations?`<div class="mw-npc-score">${metered(p.score,change,false)}<span>${signed(p.score)} ${delta(change?.diff||0)}</span></div>${hudGap(p)}`:''}<div class="mw-tags"><span>${esc(p.role)}</span>${p.inactive?'<span>Неактуальный</span>':''}</div>`;
  return `<article class="mw-npc mw-npc-card ${role} ${editing?'is-editing':''}" style="${style}" data-name="${esc(p.name.toLocaleLowerCase('ru'))}"><div class="mw-npc-topline"><strong>${esc(p.name)}</strong>${actions}</div>${content}</article>`;
 }
+function editHint(p,usual){return Number.isFinite(p.hudScore)&&getView(ctx()).hudRelations?'Отношения идут из HUD. Твоё число останется, а модель получит просьбу вписать его в следующий HUD.':usual;}
 function sharedMainEditor(p){
- return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="main" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование · ${esc(p.name)}</b><small>Ручная установка — новая исходная точка на 2 следующих ответа нарратора.</small></div><div class="mw-shared-edit-grid"><label>Шкала отношений${scoreInput(p.score)}</label><label class="mw-shared-edit-wide">Статус отношений своими словами${relationshipInput(p.relationshipStatus)}</label></div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
+ return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="main" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование · ${esc(p.name)}</b><small>${editHint(p,'Ручная установка — новая исходная точка на 2 следующих ответа нарратора.')}</small></div><div class="mw-shared-edit-grid"><label>Шкала отношений${scoreInput(p.score)}</label><label class="mw-shared-edit-wide">Статус отношений своими словами${relationshipInput(p.relationshipStatus)}</label></div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
 }
 function sharedNpcEditor(p){
- return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="npc" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование NPC · ${esc(p.name)}</b><small>Новая исходная точка на два следующих игровых ответа.</small></div><div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required maxlength="85" value="${esc(p.name)}"></label><label>Пол<select name="gender">${npcGenderOptions(p.gender)}</select></label><label>Роль в истории<input name="short" maxlength="120" value="${esc(p.short||'')}" placeholder="Например: мастерица из квартала ремесленников"></label><label>Тип NPC<select name="role">${['NPC','Протагонист','Антагонист'].map(x=>`<option ${p.role===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes">${esc(p.fixed||'')}</textarea></label>${relationFields(p.score,p.relationshipStatus)}</div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
+ return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="npc" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование NPC · ${esc(p.name)}</b><small>${editHint(p,'Новая исходная точка на два следующих игровых ответа.')}</small></div><div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required maxlength="85" value="${esc(p.name)}"></label><label>Пол<select name="gender">${npcGenderOptions(p.gender)}</select></label><label>Роль в истории<input name="short" maxlength="120" value="${esc(p.short||'')}" placeholder="Например: мастерица из квартала ремесленников"></label><label>Тип NPC<select name="role">${['NPC','Протагонист','Антагонист'].map(x=>`<option ${p.role===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes">${esc(p.fixed||'')}</textarea></label>${relationFields(p.score,p.relationshipStatus)}</div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
 }
 function stepsHtml(id,q,latest){return `<div class="mw-steps">${q.steps.filter(x=>x.visible).map(x=>`<div class="mw-step ${x.done?'mw-done':''}"><label><input type="checkbox" data-quest="${esc(id)}" data-step="${x.id}" ${x.done?'checked':''} ${latest?'':'disabled'}><span>${esc(x.text)}</span></label>${x.manual?'<i title="Правка игрока">✦</i>':''}${x.pendingRegen?'<i title="Ожидает новой формулировки">↻</i>':''}${latest?`<button data-action="editStep" data-quest="${esc(id)}" data-step="${x.id}" title="Изменить текст">✎</button><button data-action="delStep" data-quest="${esc(id)}" data-step="${x.id}" title="Перегенерировать шаг">↻</button>`:''}${ui.stepEdit===id+'|'+x.id&&latest?`<form class="mw-editform" data-form="step" data-quest="${esc(id)}" data-step="${x.id}"><textarea name="text" required maxlength="180">${esc(x.text)}</textarea><div class="mw-formactions"><button type="submit">Сохранить</button><button data-action="cancel" type="button">Отмена</button></div></form>`:''}</div>`).join('')}${!latest?'<small class="mw-archive-note">Исторический снимок: галочки доступны только для просмотра. Изменения вносятся в последнем сообщении.</small>':''}</div>`;}
 // The road of a serial story: played arcs, the current one and the open end.
@@ -6360,6 +6672,7 @@ function settingsWorldHtml(s){
  const modes={soft:['Мягкое','Отношения чувствуются в мелочах'],moderate:['Умеренное','Влияют на тон и готовность помочь'],expressive:['Выраженное','Симпатия и вражда заметны сразу']};
  return `<label class="mw-set-check"><input type="checkbox" data-action="sceneAuto" ${s.sceneAuto!==false?'checked':''}><span><b>Следить за сценой после каждого ответа</b><small>Отдельный запрос к служебной модели: место, время, новые NPC и отношения. Без галочки сцену можно обновить кнопкой под панелью.</small></span></label>
  <label class="mw-set-check"><input type="checkbox" data-action="hudScene" ${s.hudScene!==false?'checked':''}><span><b>Брать дату, время и место из HUD</b><small>Если в посте есть блок HUD, MAWS показывает то же, что и он. Без HUD ничего не меняется: MAWS считает сам.</small></span></label>
+ <label class="mw-set-check"><input type="checkbox" data-action="hudRelations" ${s.hudRelations!==false?'checked':''}><span><b>Брать отношения из HUD</b><small>Число и статус берутся из доверия и отношений в блоке HUD, и модель не считает их дважды. Поправишь ✎ в HUD — изменится и здесь. Поправишь здесь — MAWS оставит твоё число и попросит модель вписать его в следующий HUD.</small></span></label>
  <fieldset class="mw-set-choice"><legend>Влияние отношений на поведение</legend>${Object.entries(modes).map(([id,[label,help]])=>`<label class="mw-set-check"><input type="radio" name="mw-social" data-action="socialInfluence" value="${id}" ${(s.socialInfluence||'moderate')===id?'checked':''}><span><b>${label}</b><small>${help}</small></span></label>`).join('')}</fieldset>
  <p class="mw-set-note">Каждый ответ хранит свой снимок сцены, отношений и заданий, поэтому старые посты показывают тот прогресс, который был тогда.</p>`;
 }
@@ -6376,11 +6689,11 @@ function settingsStoryHtml(id,v){
  <textarea name="story" spellcheck="false" class="mw-set-code" aria-label="Сценарий истории">${esc(JSON.stringify(source,null,2))}</textarea>
  <div class="mw-set-actions"><button type="submit" class="mw-set-main">Сохранить</button></div></form>`;
 }
-function settingsNotesHtml(s){
- const set=s.noteMemory,number=(key,label)=>`<label class="mw-set-field">${label}<input type="number" inputmode="numeric" name="note:${key}" data-action="noteMemory" data-field="${key}" min="0" max="${NOTE_LIMITS[key]}" step="1" value="${set[key]}"></label>`;
- return `<section class="mw-set-block"><h4>Записи тайн в запросе</h4><p class="mw-set-note">В карточке тайны видно всё, а модель получает только эти записи. Чем их больше, тем дороже каждый ответ.</p>
- <div class="mw-set-numbers">${number('last','Последних записей')}${number('near','Старых, подходящих к сцене')}</div>
- <label class="mw-set-check"><input type="checkbox" data-action="noteVectors" ${set.vectors?'checked':''}><span><b>Искать старые записи по смыслу</b><small>Через «Векторное хранилище» Таверны, с тем источником, который выбран там. MAWS сам складывает туда записи и убирает удалённые. Без галочки ищет по словам, это бесплатно.</small></span></label>
+function settingsNotesHtml(s,store='noteMemory'){
+ const tales=store==='storyMemory',set=s[store],number=(key,label)=>`<label class="mw-set-field">${label}<input type="number" inputmode="numeric" name="${tales?'tale':'note'}:${key}" data-action="noteMemory" data-store="${store}" data-field="${key}" min="0" max="${NOTE_LIMITS[key]}" step="1" value="${set[key]}"></label>`;
+ return `<section class="mw-set-block"><h4>${tales?'Прошлые сюжеты в запросе':'Записи тайн в запросе'}</h4><p class="mw-set-note">${tales?'Короткие итоги законченных заданий, чтобы герои помнили, чем всё кончилось. В архиве остаются все.':'В карточке тайны видно всё, а модель получает только эти записи.'} Чем их больше, тем дороже каждый ответ.</p>
+ <div class="mw-set-numbers">${number('last',tales?'Последних сюжетов':'Последних записей')}${number('near','Старых, подходящих к сцене')}</div>
+ <label class="mw-set-check"><input type="checkbox" data-action="noteVectors" data-store="${store}" ${set.vectors?'checked':''}><span><b>${tales?'Искать старые сюжеты по смыслу':'Искать старые записи по смыслу'}</b><small>Через «Векторное хранилище» Таверны, с тем источником, который выбран там. MAWS сам складывает туда записи и убирает удалённые. Без галочки ищет по словам, это бесплатно.</small></span></label>
  ${set.vectors?`<div class="mw-set-actions"><button type="button" data-action="noteCheck">Проверить связь</button></div><p class="mw-set-note" role="status">${esc(noteStatus)}</p>`:''}</section>`;
 }
 function settingsMemoryHtml(v,s){
@@ -6392,6 +6705,7 @@ function settingsMemoryHtml(v,s){
  ${tracks(s,'quests')?`<section class="mw-set-block"><h4>Итоги заданий</h4><label class="mw-set-check"><input type="checkbox" data-action="questMemoryEnabled" ${s.questMemoryEnabled?'checked':''}><span><b>Сохранять подробные итоги в лорбук</b><small>Краткий итог в любом случае остаётся в архиве заданий.</small></span></label>${s.questMemoryEnabled?`<label class="mw-set-field">Лорбук для итогов<span class="mw-set-inline"><select data-action="questMemoryBook"><option value="">Не выбран</option>${books.map(n=>`<option value="${esc(n)}" ${s.questMemoryBook===n?'selected':''}>${esc(n)}</option>`).join('')}</select><button type="button" data-action="worldbooksRefresh">Обновить список</button></span></label>`:''}</section>`:''}
  ${tracks(s,'investigation')?`<section class="mw-set-block"><h4>Расследование</h4>${(v.world.investigation||[]).slice().reverse().map(x=>`<details class="mw-set-more"><summary>${esc(INVESTIGATION_TYPES[x.type])} · ${esc(x.topic)}</summary><p>${esc(x.text)}</p><p>«${esc(x.quote)}»</p><small>Знают: ${esc(x.knownBy.join(', ')||'пока не установлено')}</small></details>`).join('')||'<p class="mw-set-note">Пока нет записей. Они появляются по сыгранным постам.</p>'}</section>`:''}
  ${tracks(s,'investigation')?settingsNotesHtml(s):''}
+ ${tracks(s,'quests')?settingsNotesHtml(s,'storyMemory'):''}
  ${tracks(s,'npcs')?`<section class="mw-set-block"><h4>Скрытые NPC</h4>${hidden.map(p=>`<div class="mw-set-row"><span><b>${esc(p.name)}</b></span><span class="mw-set-tools"><button type="button" data-action="restoreNpc" data-person="${esc(p.id)}">Вернуть</button></span></div>`).join('')||'<p class="mw-set-note">Никто не скрыт.</p>'}</section>`:''}`;
 }
 function themeIsOwn(theme){return Object.keys(theme||{}).some(key=>key!=='source');}
@@ -7018,7 +7332,7 @@ for(const el of eligible){const id=Number(el.getAttribute('mesid'));if(!Number.i
   if(chat[id]&&!chat[id].is_user&&chat[id].extra?.type!=='narrator'&&!mawsExternalPost(chat[id]))mawsDecorateOnce(el,chat[id],voices,s.sceneBreakHtml||DEFAULT_SCENE_BREAK_HTML,s.sceneFormat);
   continue;
  }
- const text=el.querySelector('.mes_text');if(!text)continue;const v=timelineView(c,s,id),latest=id===last;let panel=el.querySelector('.mw-panel');if(!panel){panel=doc.createElement('div');panel.className='mw-panel';text.prepend(panel);}const html=panelHtml(v,s,latest,id);if(panel.__mw_html!==html){panel.innerHTML=html;panel.__mw_html=html;}panel.classList.toggle('mw-is-collapsed',!ui.expandedPanels.has(currentScope(c)+'|'+id));mwBindDirectButtons(panel,id);mwDecorateInteractions(panel);
+ const text=el.querySelector('.mes_text');if(!text)continue;const v=timelineView(c,s,id),latest=id===last;let panel=el.querySelector('.mw-panel');if(!panel){panel=doc.createElement('div');panel.className='mw-panel';text.prepend(panel);}const html=panelHtml(v,s,latest,id);if(panel.__mw_html!==html){repaintPanel(panel,html);panel.__mw_html=html;}panel.classList.toggle('mw-is-collapsed',!ui.expandedPanels.has(currentScope(c)+'|'+id));mwBindDirectButtons(panel,id);mwDecorateInteractions(panel);
  const end=tracks(s,'quests')?v.completions.filter(x=>x.at===id):[],news=v.news.filter(x=>x.at===id);const rom=v.romanceOffers.find(o=>o.anchor.id===id&&sameSignature(o.anchor.sig,fp(chat[id])));const previousMessage=chat[id-1],skipMatch=previousMessage?.is_user?sceneBreaks(previousMessage.mes,s.sceneFormat)[0]:null;const newsRange=skipMatch?(v.scene.time+' → '+skipMatch.time):'';const checkReceipt=id===last&&openingState(s,v,chat)!=='done'&&goalsWereAsked(v,s,id)?`<small class="mw-check-receipt">${parsedTags(chat[id]?.mes).some(x=>x.kind==='questChecked')?'✓ Проверка целей завершена':'Проверка целей: модель не вернула отметку завершения'}</small>`:'';const markup=checkReceipt+(latest&&tracks(s,'npcs')?npcCandidateMarkup(v.npcCandidates):'')+(rom?romanceOfferHtml(rom,v,chat):'')+(latest&&tracks(s,'quests')?arcEndedHtml(v,id):'')+(tracks(s,'investigation')?mysteryNewsHtml(v,id,latest):'')+end.map(x=>completionHtml(x,v,s)).join('')+(latest?episodeOfferHtml(v,s,chat):'')+updateHtml(news,newsRange);
  let holder=el.querySelector('.mw-offer-slot');if(markup){if(!holder){holder=doc.createElement('div');holder.className='mw-offer-slot';text.parentElement.appendChild(holder);}if(holder.__mw_html!==markup){holder.innerHTML=markup;holder.__mw_html=markup;}mwDecorateInteractions(holder);}else holder?.remove();mawsDecorateOnce(el,chat[id],voices,s.sceneBreakHtml||DEFAULT_SCENE_BREAK_HTML,s.sceneFormat);
  }root.querySelectorAll('.mw-panel,.mw-offer-slot').forEach(el=>{if(!el.closest('.mes[mesid]'))el.remove();});
@@ -7263,7 +7577,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='delNpc'&&host.confirm('Убрать карточку? Она не появится снова до ручного восстановления.'))append(c,{kind:'npcHide',person:b.dataset.person});
  if(a==='pin'||a==='unpin'){append(c,{kind:a==='pin'?'memoryPin':'memoryUnpin',id:b.dataset.memory});}
  redraw();}
-function change(e){if(e.target.matches?.('#mw-source-dialog [data-source-id]')){summarySourcesCount();return;}if(!isMaws(ctx()))return;const t=e.target;if(/^sp(?:eech|eaker)/.test(t.dataset.action||'')){speechChange(t);return;}if(t.dataset.action==='settingsScope'){settingsScopeAction(t.value);return;}if(t.dataset.action==='auditorProfile'){update(ctx(),x=>x.auditorProfileId=t.value);redraw();return;}if(t.dataset.action==='socialInfluence'){if(SOCIAL_INFLUENCE_MODES.includes(t.value)){update(ctx(),x=>x.socialInfluence=t.value);redraw();}return;}if(t.dataset.action==='questMemoryEnabled'){const now=ctx(),on=!!t.checked;update(now,x=>x.questMemoryEnabled=on);void mawsToggleWorldMemory(now,on).catch(e=>host.alert('Режим изменён, но не удалось переключить старые записи лорбука: '+String(e.message||e)));if(on)void mawsLoadWorldbooks().catch(e=>host.alert(String(e.message||e)));redraw();return;}if(t.dataset.action==='questMemoryBook'){update(ctx(),x=>x.questMemoryBook=t.value);redraw();return;}if(t.dataset.action==='episodeOffer'){update(ctx(),x=>x.episodeOffer=!!t.checked);redraw();return;}if(t.dataset.action==='loreAuto'){update(ctx(),x=>x.loreAuto=!!t.checked);redraw();return;}if(t.dataset.action==='arcBookOn'){const on=!!t.checked;update(ctx(),x=>x.arcBookOn=on);if(on&&!mawsWorldbooks.length)void mawsLoadWorldbooks().catch(err=>settingsNotice('Не удалось получить список лорбуков: '+String(err?.message||err),true));redraw();return;}if(t.dataset.action==='arcBook'){update(ctx(),x=>x.arcBook=t.value);redraw();return;}if(t.dataset.action==='sceneAuto'){update(ctx(),x=>x.sceneAuto=!!t.checked);redraw();return;}if(t.dataset.action==='noteMemory'){const field=t.dataset.field,n=Math.round(Number(t.value));if(Object.hasOwn(NOTE_LIMITS,field)&&t.value.trim()&&Number.isFinite(n))update(ctx(),x=>{x.noteMemory=normalizeNoteMemory({...x.noteMemory,[field]:Math.max(0,n)});});t.value=t.defaultValue=String(read(ctx()).noteMemory[field]);redraw();drawSettings();return;}if(t.dataset.action==='noteVectors'){noteStatus='';noteDone='';noteMatches=null;update(ctx(),x=>{x.noteMemory=normalizeNoteMemory({...x.noteMemory,vectors:!!t.checked});});redraw();drawSettings();return;}if(t.dataset.action==='hudScene'){update(ctx(),x=>x.hudScene=!!t.checked);redraw();return;}if(t.dataset.action==='themeColor'){if(THEME_FIELDS[t.dataset.theme]&&/^#[0-9a-f]{6}$/i.test(t.value))editTheme(t.dataset.theme,t.value,t);return;}if(t.dataset.action==='themeFollow'){tavernMemo=null;update(ctx(),x=>{const {source,...own}=x.theme||{};x.theme=t.checked?{...own,source:'tavern'}:own;});applyTheme(read(ctx()).theme);redraw();return;}if(t.dataset.action==='themeFont'){if(Object.hasOwn(THEME_FONTS,t.value)){update(ctx(),x=>x.theme.font=t.value);applyTheme(read(ctx()).theme);drawSettings();}return;}if(t.dataset.action==='archiveSort'){update(ctx(),x=>x.archiveSort=t.value);ui.archiveLimit=30;redraw();return;}if(t.dataset.action==='archiveSearch'){ui.archiveQuery=t.value;ui.archiveLimit=30;redraw();return;}if(t.matches('input[data-arc-goal="1"]')){const c=ctx(),chat=c.chat||[],msg=Number(t.closest('.mes[mesid]')?.getAttribute('mesid'));
+function change(e){if(e.target.matches?.('#mw-source-dialog [data-source-id]')){summarySourcesCount();return;}if(!isMaws(ctx()))return;const t=e.target;if(/^sp(?:eech|eaker)/.test(t.dataset.action||'')){speechChange(t);return;}if(t.dataset.action==='settingsScope'){settingsScopeAction(t.value);return;}if(t.dataset.action==='auditorProfile'){update(ctx(),x=>x.auditorProfileId=t.value);redraw();return;}if(t.dataset.action==='socialInfluence'){if(SOCIAL_INFLUENCE_MODES.includes(t.value)){update(ctx(),x=>x.socialInfluence=t.value);redraw();}return;}if(t.dataset.action==='questMemoryEnabled'){const now=ctx(),on=!!t.checked;update(now,x=>x.questMemoryEnabled=on);void mawsToggleWorldMemory(now,on).catch(e=>host.alert('Режим изменён, но не удалось переключить старые записи лорбука: '+String(e.message||e)));if(on)void mawsLoadWorldbooks().catch(e=>host.alert(String(e.message||e)));redraw();return;}if(t.dataset.action==='questMemoryBook'){update(ctx(),x=>x.questMemoryBook=t.value);redraw();return;}if(t.dataset.action==='episodeOffer'){update(ctx(),x=>x.episodeOffer=!!t.checked);redraw();return;}if(t.dataset.action==='loreAuto'){update(ctx(),x=>x.loreAuto=!!t.checked);redraw();return;}if(t.dataset.action==='arcBookOn'){const on=!!t.checked;update(ctx(),x=>x.arcBookOn=on);if(on&&!mawsWorldbooks.length)void mawsLoadWorldbooks().catch(err=>settingsNotice('Не удалось получить список лорбуков: '+String(err?.message||err),true));redraw();return;}if(t.dataset.action==='arcBook'){update(ctx(),x=>x.arcBook=t.value);redraw();return;}if(t.dataset.action==='sceneAuto'){update(ctx(),x=>x.sceneAuto=!!t.checked);redraw();return;}if(t.dataset.action==='noteMemory'){const field=t.dataset.field,n=Math.round(Number(t.value));const store=t.dataset.store==='storyMemory'?'storyMemory':'noteMemory';if(Object.hasOwn(NOTE_LIMITS,field)&&t.value.trim()&&Number.isFinite(n))update(ctx(),x=>{x[store]=normalizeNoteMemory({...x[store],[field]:Math.max(0,n)});});t.value=t.defaultValue=String(read(ctx())[store][field]);redraw();drawSettings();return;}if(t.dataset.action==='noteVectors'){noteStatus='';noteDone='';noteMatches=null;update(ctx(),x=>{const store=t.dataset.store==='storyMemory'?'storyMemory':'noteMemory';x[store]=normalizeNoteMemory({...x[store],vectors:!!t.checked});});redraw();drawSettings();return;}if(t.dataset.action==='hudScene'){update(ctx(),x=>x.hudScene=!!t.checked);redraw();return;}if(t.dataset.action==='hudRelations'){update(ctx(),x=>x.hudRelations=!!t.checked);redraw();return;}if(t.dataset.action==='themeColor'){if(THEME_FIELDS[t.dataset.theme]&&/^#[0-9a-f]{6}$/i.test(t.value))editTheme(t.dataset.theme,t.value,t);return;}if(t.dataset.action==='themeFollow'){tavernMemo=null;update(ctx(),x=>{const {source,...own}=x.theme||{};x.theme=t.checked?{...own,source:'tavern'}:own;});applyTheme(read(ctx()).theme);redraw();return;}if(t.dataset.action==='themeFont'){if(Object.hasOwn(THEME_FONTS,t.value)){update(ctx(),x=>x.theme.font=t.value);applyTheme(read(ctx()).theme);drawSettings();}return;}if(t.dataset.action==='archiveSort'){update(ctx(),x=>x.archiveSort=t.value);ui.archiveLimit=30;redraw();return;}if(t.dataset.action==='archiveSearch'){ui.archiveQuery=t.value;ui.archiveLimit=30;redraw();return;}if(t.matches('input[data-arc-goal="1"]')){const c=ctx(),chat=c.chat||[],msg=Number(t.closest('.mes[mesid]')?.getAttribute('mesid'));
   if(msg!==lastAssistant(chat)){redraw();return;}
   const v=getView(c),q=v.quests[t.dataset.quest],a=q?.arcs?.find(a=>a.id===t.dataset.arc),g=a?.goals?.find(g=>g.id===t.dataset.goal);
   if(!g||q.status!=='active'||g.status==='obsolete'){redraw();return;}
@@ -7298,6 +7612,8 @@ async function submit(e){
   }
 
  const value=data.has('score')?{score:clamp(Math.round(Number(data.get('score'))||0),-100,100),relationshipStatus:cleanRelationStatus(data.get('relationshipStatus'))}:{};
+ const known=f.dataset.person?getView(c).persons[f.dataset.person]:null;
+ if(known&&data.has('score')){value.was={score:Number(f.elements.score.defaultValue),relationshipStatus:cleanRelationStatus(f.elements.relationshipStatus.defaultValue)};if(Number.isFinite(known.hudScore))value.hud=known.hudScore;}
  if(kind==='main')append(c,{kind:'mainEdit',person:f.dataset.person,value});
  else if(kind==='newNpc'){
   const name=String(data.get('name')||'').trim().slice(0,85),view=getView(c);
@@ -7444,6 +7760,30 @@ function mawsOnHudOpenClick(e){
  if(target)mawsScheduleHudRepair(target);
 }
 doc.addEventListener('change',mawsOnHudToggle,true);
+function mawsOnHudWritten(){if(stopped)return;mawsChatRevision++;readMemo=null;redraw();}
+doc.addEventListener('hud:written',mawsOnHudWritten);
+function mawsHudRequest(body){
+ const c=ctx();if(stopped||!mawsEnabled(c))return body;
+ return hudRequestBody(body,before=>{
+  const s=read(c);if(s.hudRelations===false)return '';
+  const id=hudRequestTarget(c.chat,before);
+  return id<0?'':hudWishes(cachedProject(c,s,id));
+ });
+}
+host.__mawsHudRequest=mawsHudRequest;
+// One wrapper for the whole life of the page: MAWS switched off and on again must not pile them up.
+if(typeof host.fetch==='function'&&!host.__mawsFetchWrapped){
+ const plainFetch=host.fetch;host.__mawsFetchWrapped=true;
+ host.fetch=function(address,options){
+  try{
+   if(host.__mawsHudRequest&&typeof options?.body==='string'&&/\/generate(?:[/?]|$)/.test(String(address?.url||address))){
+    const body=host.__mawsHudRequest(options.body);
+    if(body!==options.body)return plainFetch.call(this,address,{...options,body});
+   }
+  }catch(err){console.warn('[MAWS] HUD request',err);}
+  return plainFetch.apply(this,arguments);
+ };
+}
 doc.addEventListener('click',mawsOnHudOpenClick,true);
 
 // The theme with its own CSS is in place by the time SillyTavern has saved its settings.
@@ -7475,7 +7815,7 @@ const initial=ctx();for(const name of ['CHAT_CHANGED','CHARACTER_MESSAGE_RENDERE
  if(name==='MESSAGE_DELETED')ui.expandedPanels.clear();
  if(name==='CHAT_CHANGED'){tavernMemo=null;noteMatches=null;noteDone='';noteStatus='';}
  if(name==='CHAT_DELETED'||name==='GROUP_CHAT_DELETED'){
-  const now=ctx();if(args[0]&&read(now).noteMemory.vectors)void vectorPost(now,'purge',{collectionId:noteCollection(args[0])}).catch(()=>{});
+  const now=ctx();if(args[0]&&(read(now).noteMemory.vectors||read(now).storyMemory.vectors))void vectorPost(now,'purge',{collectionId:noteCollection(args[0])}).catch(()=>{});
   return;
  }
 
@@ -7501,10 +7841,11 @@ function cleanup(){
  // before removing this extension's prompt, avoiding zombie injections.
  const finishingPrompt=promptWriting;
  for(const el of doc.querySelectorAll('#chat [data-mw-scene-break]'))el.replaceWith(doc.createTextNode(el.dataset.mwSceneBreak));
- window.removeEventListener('pagehide',cleanup);resetWorkflows();observer.disconnect();tavernObserver.disconnect();if(tavernFrame!==null)host.cancelAnimationFrame(tavernFrame);mawsObservedRoot?.removeEventListener('scroll',mawsOnScroll);if(mawsScrollTimer!==null)host.clearTimeout(mawsScrollTimer);for(const t of mawsHudRepairTimers)host.clearTimeout(t);mawsHudRepairTimers.clear();doc.removeEventListener('change',mawsOnHudToggle,true);doc.removeEventListener('click',mawsOnHudOpenClick,true);doc.removeEventListener('keydown',sideChooserKeys,true);for(const [ev,fn] of [['click',click],['change',change],['submit',submit],['input',input],['toggle',toggle]])doc.removeEventListener(ev,fn,true);if(frame!==null)host.cancelAnimationFrame(frame);stopPopupViewport();for(const [bus,ev,fn] of subs)try{bus.removeListener?.(ev,fn);}catch(_e){}closeSideChooser();closePopupWindows();doc.getElementById(THEME_STYLE_ID)?.remove();doc.querySelectorAll('.mw-panel,.mw-offer-slot,#mw-skip-box,#mw-skip-pop').forEach(el=>el.remove());const clear=async()=>{try{await finishingPrompt;}catch(_e){}
+ window.removeEventListener('pagehide',cleanup);resetWorkflows();observer.disconnect();tavernObserver.disconnect();if(tavernFrame!==null)host.cancelAnimationFrame(tavernFrame);mawsObservedRoot?.removeEventListener('scroll',mawsOnScroll);if(mawsScrollTimer!==null)host.clearTimeout(mawsScrollTimer);for(const t of mawsHudRepairTimers)host.clearTimeout(t);mawsHudRepairTimers.clear();doc.removeEventListener('change',mawsOnHudToggle,true);doc.removeEventListener('hud:written',mawsOnHudWritten);doc.removeEventListener('click',mawsOnHudOpenClick,true);doc.removeEventListener('keydown',sideChooserKeys,true);for(const [ev,fn] of [['click',click],['change',change],['submit',submit],['input',input],['toggle',toggle]])doc.removeEventListener(ev,fn,true);if(frame!==null)host.cancelAnimationFrame(frame);stopPopupViewport();for(const [bus,ev,fn] of subs)try{bus.removeListener?.(ev,fn);}catch(_e){}closeSideChooser();closePopupWindows();doc.getElementById(THEME_STYLE_ID)?.remove();doc.querySelectorAll('.mw-panel,.mw-offer-slot,#mw-skip-box,#mw-skip-pop').forEach(el=>el.remove());const clear=async()=>{try{await finishingPrompt;}catch(_e){}
   try{await ctx().setExtensionPrompt?.(PROMPT_ID,'',-1,0,false,0);}catch(_e){}
  };
  if(host.__MAWS_NATIVE_BRIDGE__?.engineInstance===engineInstance)delete host.__MAWS_NATIVE_BRIDGE__;
+ if(host.__mawsHudRequest===mawsHudRequest)delete host.__mawsHudRequest;
  if(host.__mawsUniversalCleanup===cleanup)delete host.__mawsUniversalCleanup;
  if(host.__mawsAvatarCleanup===cleanup)delete host.__mawsAvatarCleanup;
  return clear();
