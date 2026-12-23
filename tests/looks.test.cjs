@@ -1,7 +1,7 @@
 'use strict';
 // The three looks: the setting itself, and that the two new ones do not lean on anything of the ordinary one.
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
-const root=path.resolve(__dirname,'..'),engine=fs.readFileSync(path.join(root,'engine.js'),'utf8'),css=fs.readFileSync(path.join(root,'style.css'),'utf8');
+const root=path.resolve(__dirname,'..'),read=file=>fs.readFileSync(path.join(root,file),'utf8').replace(/\r\n/g,'\n'),engine=read('engine.js'),css=read('style.css');
 const box={window:{__MAWS_UNIVERSAL_TEST_ONLY__:true},console,setTimeout,clearTimeout,structuredClone,TextEncoder,TextDecoder,URL};box.window.window=box.window;box.globalThis=box;
 vm.runInNewContext(engine,box);
 const A=box.window.__MAWS_UNIVERSAL_API__;
