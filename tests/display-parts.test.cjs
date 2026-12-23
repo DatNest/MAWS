@@ -15,7 +15,7 @@ const without = (...keys) => {
 
 // Stored settings: everything is on by default, junk is ignored, only "off" is saved.
 const parts = Object.keys(A.DISPLAY_PARTS);
-assert.deepEqual(parts, ['relations', 'thoughts', 'romance', 'npcs', 'date', 'time', 'place', 'attendance', 'summary', 'quests', 'investigation', 'memory']);
+assert.deepEqual(parts, ['relations', 'thoughts', 'romance', 'npcs', 'date', 'time', 'place', 'attendance', 'summary', 'quests', 'investigation', 'memory', 'achievements']);
 for (const key of parts) assert.equal(A.tracks(A.defaultState(), key), true, key);
 for (const junk of [null, undefined, 5, 'off', [], [false], { relations: 'no', extra: false, thoughts: 0, npcs: true }]) {
   assert.deepEqual(plain(A.normalizeDisplay(junk)), {});

@@ -27,7 +27,7 @@ const c={
 };
 const state={...A.defaultState(),auditorProfileId:'selected',requestOverrides:{'scene-scan':{outputTokens:1200,temperature:0,topP:0.5,inputTokens:0}}};
 (async()=>{
- assert.equal(Object.keys(A.MAWS_REQUESTS).length,13);
+ assert.equal(Object.keys(A.MAWS_REQUESTS).length,15);
  for(const [id,[label,first,second]] of Object.entries(A.MAWS_REQUESTS)){assert.ok(label);if(id!=='all')assert.ok(first>=1000&&second>=first,id);}
  assert.deepEqual(plain(A.defaultState().requestOverrides),{});
  let r=A.mawsResolveRequestSettings(c,state,'scene-scan',6500);

@@ -25,17 +25,19 @@ assert.equal(A.mawsShouldCelebrate(true,null,null),true);
 const start=engine.indexOf('function watchCompletions(c,v){');
 const end=engine.indexOf('\nfunction delta(n,unit=',start);
 assert(start>0&&end>start);
-const hits=[];
+const hits=[],shelf=[];
 const sandbox={
- currentScope:c=>c.scope,
+ currentScope:c=>c?.scope,
  completionToken:(c,v,id)=>`${c.scope}|${id}|${v.quests[id]?.endedAt?.date||''}`,
  completionCelebration:id=>hits.push(id),
  freshCompletionTurns:new Map(),
  manualCompletionIds:new Set(),
  generatingAt:null,
+ ctx:()=>sandbox.now,now:null,host:{setTimeout:fn=>fn()},contentFp:m=>m.mes,fp:m=>String(m.swipe_id||0),ACH_LIMIT:200,told:(done,medals)=>shelf.push([[...done],[...medals]]),
+
  mawsShouldCelebrate:A.mawsShouldCelebrate,
 };
-const code='const celebrationSeen=new Set();let celebrationInitialized=false,celebrationScope="";\n'+engine.slice(start,end)+'\nthis.watch=watchCompletions;';
+const code='const celebrationSeen=new Set();let celebrationInitialized=false,celebrationScope="";\n'+engine.slice(start,end)+'\nthis.watch=watchCompletions;achStoriesDone=told;';
 vm.runInNewContext(code,sandbox);
 const view=(ids,at=0)=>({quests:Object.fromEntries(ids.map(x=>[x,{status:'completed',endedAt:{date:'2026-10-01'}}])),completions:ids.map(id=>({id,status:'completed',at}))});
 const c={scope:'chat-A'};
@@ -65,4 +67,21 @@ assert.deepEqual(hits,['NEW','MANUAL']);
 sandbox.generatingAt=null;sandbox.freshCompletionTurns.set('chat-B',12);
 sandbox.watch(other,drawn);
 assert.deepEqual(hits,['NEW','MANUAL','INSTANT']);
+// The shelf learns about every finished story, and which of them have already had a medal.
+assert.deepEqual(shelf,[]);
+sandbox.now=c;sandbox.freshCompletionTurns.set('chat-A',20);
+const tale=(state,at)=>({...view([],0),mysteries:{ATTIC:{status:state,marks:{A:{at}}}}});
+sandbox.watch(c,tale('active',20));sandbox.watch(c,tale('active',20));
+assert.deepEqual(shelf,[]);
+sandbox.watch(c,{...tale('solved',20),quests:view(['TWO','THREE'],20).quests,completions:view(['TWO','THREE'],20).completions});
+assert.deepEqual(shelf,[[['quest:TWO','quest:THREE','mystery:ATTIC'],['quest:TWO']]]);
+assert.deepEqual(hits.slice(-1),['TWO'],'one medal at a time');
+sandbox.watch(c,tale('solved',20));assert.equal(shelf.length,1,'a mystery is announced once');
+const post=mes=>({scope:'chat-A',chat:Array.from({length:21},(_,i)=>({swipe_id:0,mes:i===20?mes:'x'}))}),told=shelf.length;
+sandbox.now=post('Тайна раскрыта.');sandbox.watch(sandbox.now,tale('solved',20));const first=shelf.length;
+sandbox.now=post('Тайна раскрыта. И ещё немного.');sandbox.watch(sandbox.now,tale('solved',20));
+assert.equal(shelf.length,first,'«Continue» does not announce it again');assert.ok(first-told<=1);sandbox.now=c;shelf.length=told;
+sandbox.now={scope:'chat-B'};sandbox.manualCompletionIds.add('chat-A|mystery:CELLAR');
+sandbox.watch(c,{...tale('solved',20),mysteries:{CELLAR:{status:'solved',marks:{}}}});
+assert.equal(shelf.length,1,'the chat was left before the notice');
 console.log('PASS: fresh-turn scan gate, old side-plan isolation, completion watch baseline/late reconstruction/new generation/manual/switch');

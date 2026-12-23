@@ -7,7 +7,7 @@ const env = { window: { __MAWS_UNIVERSAL_TEST_ONLY__: true }, console };
 vm.runInNewContext(engine, env, { filename: 'engine.js' });
 const A = env.window.__MAWS_UNIVERSAL_API__;
 const plain = value => JSON.parse(JSON.stringify(value));
-const chat = extra => ({ display: {}, requestOverrides: {}, promptOverrides: {}, theme: {}, auditorProfileId: '', romanceTracking: true, socialInfluence: 'moderate', sceneAuto: true, speech: A.normalizeSpeech(), episodeOffer: true, reading: A.normalizeReading(), sceneFormat: '', planCheck: true, hudScene: true, noteMemory: A.normalizeNoteMemory(), storyMemory: A.normalizeStoryMemory(), hudRelations: true, ledger: [1], packs: { own: {} }, ...extra });
+const chat = extra => ({ display: {}, requestOverrides: {}, promptOverrides: {}, theme: {}, auditorProfileId: '', romanceTracking: true, socialInfluence: 'moderate', sceneAuto: true, speech: A.normalizeSpeech(), episodeOffer: true, reading: A.normalizeReading(), sceneFormat: '', planCheck: true, hudScene: true, noteMemory: A.normalizeNoteMemory(), storyMemory: A.normalizeStoryMemory(), hudRelations: true, look: 'plain', ledger: [1], packs: { own: {} }, ...extra });
 let writes = 0;
 const tavern = settings => ({ extensionSettings: settings ? { [A.SHARED_KEY]: { version: 1, settings } } : {}, saveSettingsDebounced() { writes++; } });
 
