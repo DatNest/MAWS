@@ -32,7 +32,7 @@ Object.assign(raw, { arcWorldbookEnabled: true, arcWorldbookName: 'Порт', st
   storyLoreDrafts: [{ name: 'Башня', content: 'Высокая.', quest: 'MAIN_X', arc: 'a1', goal: 'g1' }, { name: 'Порт', content: 'Шумный.', quest: 'MAIN_X', arc: 'a1' }, null] });
 const s = plain(A.normalize(raw));
 assert.deepEqual([s.arcBookOn, s.arcBook, s.loreAuto, s.display.relations, s.romanceTracking], [true, 'Порт', true, false, false]);
-assert.deepEqual(s.reading, { posts: 20, chars: 3000, strip: '/<ooc>[^<]*<\\/ooc>/' }, 'a rule that may hang the page is left out');
+assert.deepEqual(s.reading, { posts: 20, tokens: 1500, strip: '/<ooc>[^<]*<\\/ooc>/', lore: 8000, achLore: 30000, goals: 18000 }, 'a rule that may hang the page is left out');
 assert.deepEqual(plain(A.sceneBreaks('<<Утро|Порт>>', s.sceneFormat).map(x => [x.time, x.place])), [['Утро', 'Порт']]);
 assert.deepEqual(s.loreDrafts.map(x => [x.name, x.when]), [['Башня', 'g1'], ['Порт', 'arc']]);
 assert.deepEqual(plain(A.normalize(s)), s, 'converted once');

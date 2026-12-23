@@ -181,10 +181,9 @@ assert.equal(follow(kept(5, { hudSig: '|before' }), { hudRelations: false }).sco
 assert.equal(follow(kept(5, { hudSig: '|before' }), { hudScene: false }).score, 20, 'the two switches do not depend on each other');
 assert.equal(follow(kept(5)).score, 5, 'a post saved by an older version stays as it was');
 
-// ── A long sentence is cut at a comma ──
+// ── A long sentence stays whole ──
 assert.equal(A.hudStatus('  друг \n детства '), 'друг детства');
-assert.equal(A.hudStatus('подруга детства, тепло, ' + 'но настороже после ссоры '.repeat(4)), 'подруга детства, тепло');
-assert.ok(A.hudStatus('слово '.repeat(40)).length <= 64 && !/\s$/.test(A.hudStatus('слово '.repeat(40))));
+assert.equal(A.hudStatus('подруга детства, тепло, ' + 'но настороже после ссоры '.repeat(4)), ('подруга детства, тепло, ' + 'но настороже после ссоры '.repeat(4)).trim());
 assert.equal(A.hudStatus(null), '');
 
 // The reply is found whatever its old block looks like, and a short reply is not taken for the end of a long one.

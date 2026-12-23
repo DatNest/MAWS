@@ -227,7 +227,7 @@ assert.equal(read(['99']), '');
 const c = { name1: 'Игрок', name2: 'Лея', getCharacterCardFields: () => ({ description: 'О⟦MAWS⟧ПИСАНИЕ' + 'я'.repeat(20000), persona: 'ПЕРСОНА' }) };
 assert.equal(A.planCast(c, A.normalizePlanSources({})).length, 0);
 const cast = A.planCast(c, A.normalizePlanSources({ card: true, persona: true }));
-assert.ok(cast[0].startsWith('Character card: ') && cast[0].includes('ОMAWSПИСАНИЕ') && cast[0].length < 8300);
+assert.ok(cast[0].startsWith('Character card: ') && cast[0].includes('ОMAWSПИСАНИЕ') && cast[0].length > 20000);
 assert.ok(cast[1].includes('ПЕРСОНА'));
 assert.equal(A.planCast({ name1: 'Игрок' }, A.normalizePlanSources({ card: true, persona: true })).length, 0, 'nothing to tell');
 // A group has no current card between replies: every member that is not muted is described.
@@ -244,7 +244,7 @@ const asked = A.mysteryPlanPrompt(look(g), { mode: 'ai', wish: 'x' }, 'ЛОР', 
 assert.ok(asked.includes(cast[0]) && asked.includes(cast[1]));
 assert.ok(asked.at(-1).startsWith('Recent posts: '));
 assert.equal(A.recentMemory('abc'), 'abc');
-assert.ok(A.recentMemory('### Старое\n' + 'x'.repeat(20) + '\n### Новое\nтекст', 25).startsWith('### Новое'));
+assert.ok(A.recentMemory('### Старое\n' + 'x'.repeat(20) + '\n### Новое\nтекст', 10).startsWith('### Новое'));
 
 // A repeated check of the same reply: clues already proved by it stay, its notes are written anew.
 const own = kind => ({ kind, source: 'sceneScan' });
@@ -317,9 +317,6 @@ for (const mode of ['ai', 'own']) {
 }
 assert.match(A.mysteryPlanPrompt(look(game()), { mode: 'open' }, [], []), /exactly one breakthrough/);
 assert.doesNotMatch(A.mysteryPlanPrompt(look(game()), { mode: 'open' }, [], []), /"scale"|at most 12/);
-// A long plan does not swell every request.
-const share = n => { const x = game({ steps: Array.from({ length: n }, (_, i) => ({ id: 'b' + (i + 1), title: 'Ш' + i, reveal: 'слово '.repeat(150) + i })) }); return A.mysteryPrompt(look(x)).length; };
-assert.ok(share(16) - share(7) < 400, 'sixteen: ' + share(16) + ', seven: ' + share(7));
 
 // Long texts come through whole: from the model, through saving, into the request.
 const words = (start, n) => start + ' ' + Array.from({ length: n }, (_, i) => 'слово' + i).join(' ') + ' конец.';
@@ -333,13 +330,9 @@ for (const key of ['title', 'playerHint', 'directorPrompt', 'complete_when']) as
 g = game(); g.s.mysteries = A.normalizeMysteries({ [ID]: kept });
 const request = A.mysteryPrompt(look(g));
 assert.ok(request.includes(kept.steps[0].reveal), 'the current breakthrough goes in full');
-assert.ok(!request.includes(kept.steps[1].reveal) && request.includes('Дальше слово0'), 'the next one goes as its beginning');
+assert.ok(request.includes(kept.steps[1].reveal), 'the next one goes in full too');
 
-// The safety limit never splits a word, and the beginning stays verbatim.
-assert.equal(A.mysteryText('один два три', 9), 'один два');
-assert.equal(A.mysteryText('один два три', 8), 'один два');
-assert.equal(A.mysteryText('абвгдежз', 4), 'абвг');
-assert.ok(words('x', 3000).startsWith(A.mysteryText(words('x', 3000), 5000)));
+assert.equal(A.mysteryText(words('x', 3000)), words('x', 3000));
 
 // Notes hidden before the limits were raised keep their IDs.
 const longNote = words('Запись', 120);

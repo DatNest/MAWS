@@ -13,9 +13,9 @@ const player = mes => ({ name: 'Вы', is_user: true, mes });
 
 async function run() {
   // ── Reading the posts ──
-  assert.deepEqual(plain(A.normalizeReading()), { posts: 14, chars: 1900, strip: '' });
-  assert.deepEqual(plain(A.normalizeReading({ posts: 0, chars: -1, strip: 5 })), { posts: 14, chars: 1900, strip: '' });
-  assert.deepEqual(plain(A.normalizeReading({ posts: 60, chars: 0, strip: 'x' })), { posts: 60, chars: 0, strip: 'x' }, 'no upper limit, 0 is the whole post');
+  assert.deepEqual(plain(A.normalizeReading()), { posts: 14, tokens: 1000, strip: '', lore: 8000, achLore: 30000, goals: 18000 });
+  assert.deepEqual(plain(A.normalizeReading({ posts: 0, tokens: -1, strip: 5 })), { posts: 14, tokens: 1000, strip: '', lore: 8000, achLore: 30000, goals: 18000 });
+  assert.deepEqual(plain(A.normalizeReading({ posts: 60, tokens: 0, strip: 'x' })), { posts: 60, tokens: 0, strip: 'x', lore: 8000, achLore: 30000, goals: 18000 }, 'no upper limit, 0 is the whole post');
   const read = (mes, strip = '', sceneFormat = '') => A.readablePost(bot(mes), { reading: { strip }, sceneFormat });
   assert.equal(read('Дождь.⟦MAWS_SCENE:21:40|Порт|Шторм|Лея⟧\n[MAWS_INTERVAL]\nОни уехали.\n[/MAWS_INTERVAL]'), 'Дождь.\n\nОни уехали.');
   assert.equal(read('[SCENE_BREAK|21:40|Порт]\nДождь.'), '— 21:40 · Порт —\nДождь.', 'the model reads a scene change as words');
@@ -90,17 +90,19 @@ async function run() {
   assert.deepEqual(names([['Они шли от маяков к порту', 1]]), ['Порт', 'Маяк'], 'the order of the book is kept');
   assert.deepEqual(names([['Запахло хлебом', 1]]), ['Кухня'], 'a key of the entry is enough');
   assert.deepEqual(names([['космос', 3]]), []);
-  assert.deepEqual(names([['маяк', 3], ['порт', 1]], 60), ['Маяк'], 'the wish weighs more than the posts when the room is short');
+  assert.deepEqual(names([['маяк', 3], ['порт', 1]], 25), ['Маяк'], 'the wish weighs more than the posts when the room is short');
   const huge = plain(A.topicalEntries([entry('Маяк', 'маяк '.repeat(5000))], A.topicFocus([['маяк', 1]]), 1000));
-  assert.ok(huge[0].content.length <= 1000 && huge[0].content.length > 500, 'one entry larger than the room is cut, not lost');
+  assert.ok(A.textTokens(huge[0].content) <= 1000 && A.textTokens(huge[0].content) > 500, 'one entry larger than the room is cut, not lost');
   const world = [{ uid: 1, name: 'Закон', content: 'Ночью выходить нельзя.', strategy: { type: 'constant', keys: [] } }, { uid: 2, name: 'Маяк', content: 'Высокий.', strategy: { type: 'selective', keys: [/маяк/i, 'башня'] } }, { uid: 3, name: 'Старое', content: 'Нет.', enabled: false }, { uid: 4, name: '[MAWS_ARC:Q] Тайник', content: 'Под полом.' }];
   const list = plain(A.storyMemoryList(world, 'Книга', A.defaultState(), 'чат'));
   assert.deepEqual(list.map(x => [x.name, x.bonus]), [['Закон', 4], ['Маяк', 0], ['[MAWS_ARC:Q] Тайник', 12]]);
   assert.equal(list[1].keys[1], 'башня');
-  assert.deepEqual(plain(A.normalizePlanSources({ book: 'Книга', topic: 20000 })).topic, 20000);
-  assert.equal('topic' in A.normalizePlanSources({ book: 'Книга', topic: 20000, entries: ['1'] }), false, 'marked entries win');
-  assert.equal('topic' in A.normalizePlanSources({ topic: 5 }), false);
-  assert.match(A.planSourcesSummary(A.normalizePlanSources({ book: 'Книга', topic: 20000 })), /по теме/);
+  assert.deepEqual(plain(A.normalizePlanSources({ book: 'Книга', topicTokens: 20000 })).topicTokens, 20000);
+  assert.deepEqual(plain(A.normalizePlanSources({ book: 'Книга', topic: 16000 })).topicTokens, 8000, 'the older number was in characters');
+  assert.equal(A.normalizePlanSources(A.normalizePlanSources({ topic: 16000 })).topicTokens, 8000, 'converted once');
+  assert.equal('topicTokens' in A.normalizePlanSources({ book: 'Книга', topicTokens: 20000, entries: ['1'] }), false, 'marked entries win');
+  assert.equal('topicTokens' in A.normalizePlanSources({ topic: 5 }), false);
+  assert.match(A.planSourcesSummary(A.normalizePlanSources({ book: 'Книга', topicTokens: 20000 })), /по теме/);
   const many = Array.from({ length: 3000 }, (_, i) => entry('Запись ' + i, ('Слово' + i + ' порт дом улица. ').repeat(20))), start = Date.now();
   A.topicalEntries(many, A.topicFocus([['порт слово77', 1]])); assert.ok(Date.now() - start < 4000, 'a very large lorebook');
   // The empty reply is repeated with what the caller considers the closest.
@@ -146,7 +148,7 @@ async function run() {
   {
     const focus = A.topicFocus([['маяк смотритель', 3]]), long = { name: 'Маяк', content: 'Смотритель маяка. '.repeat(90), keys: ['маяк'] }, short = { name: 'Пирог', content: 'Пекут у маяка.', keys: [] };
     const taken = A.topicalEntries([short, long], focus, 1000);
-    assert.deepEqual(plain(taken.map(x => x.name)), ['Пирог', 'Маяк'], 'the closest entry is cut, not dropped'); assert.ok(A.memoryText(taken).length <= 1010);
+    assert.deepEqual(plain(taken.map(x => x.name)), ['Пирог', 'Маяк'], 'the closest entry is cut, not dropped'); assert.ok(A.textTokens(A.memoryText(taken)) <= 1010);
   }
   const drafts = plain(A.normalizeLoreDrafts([...lore.map((x, i) => ({ ...x, id: 'l' + i, quest: 'MAIN_X1', arc: 'a1' })), { id: 'l0', quest: 'Q' }, { id: 'bad', quest: '__proto__' }, null, { id: 'odd', quest: 'Q', when: '] x' }]));
   assert.deepEqual(drafts.map(x => [x.id, x.when]), [['l0', 'arc'], ['l1', 'g2'], ['l2', 'g2'], ['odd', 'arc']]);

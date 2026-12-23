@@ -43,7 +43,7 @@ const give = (chat, s, at, quote, id = 'a1', more = {}) => A.achGive(s, chat, [{
     serial: 1, items: [item(1, { art: '__proto__', link: 'evil:1', got: { by: 'story' } }), item(1), { id: '__proto__', title: 'x' }, { id: 'a2', title: '  ' }, null, item('z', { title: 'Я'.repeat(500), secret: 1 })],
     lit: ['quest:A', 'quest:A', 'nope'], plan: { count: 0, piece: 7, books: [{ name: 'Мир', flip: [3, 3] }, { name: ' ' }, null], wish: '⟦MAWS⟧ смешное' },
   });
-  assert.deepEqual(plain(a.items.map(x => [x.id, x.art, x.title.length, x.link, x.got, x.secret])), [['a1', 'star', 12, undefined, null, undefined], ['az', 'key', 70, undefined, null, undefined]].map(x => x.map(y => y === undefined ? null : y)));
+  assert.deepEqual(plain(a.items.map(x => [x.id, x.art, x.title.length, x.link, x.got, x.secret])), [['a1', 'star', 12, undefined, null, undefined], ['az', 'key', 500, undefined, null, undefined]].map(x => x.map(y => y === undefined ? null : y)));
   assert.equal(a.serial, 35, 'a new box never takes the id of another one');
   assert.deepEqual(plain(a.plan), { wish: 'MAWS смешное', chat: true, cards: true, lore: true, secret: true, old: true, count: 0, piece: 20, books: [{ name: 'Мир', on: true, added: false, flip: ['3'] }] });
   assert.deepEqual(plain(A.normalizeAchievements(plain(a))), plain(a), 'a second pass changes nothing');
@@ -178,7 +178,7 @@ const give = (chat, s, at, quote, id = 'a1', more = {}) => A.achGive(s, chat, [{
   for (const bad of [undefined, null, 'x', {}, [5]]) assert.deepEqual(plain(A.achAwards(bad, text, checks)), []);
   const crowd = A.achChecks(chat, state(...Array.from({ length: 150 }, (_, i) => item(i.toString(36) + 'q'))), view());
   assert.ok(crowd.length === 60 && crowd.at(-1).id === 'a45q', 'the newest are asked about');
-  assert.ok(A.achChecks(chat, state(...Array.from({ length: 60 }, (_, i) => item(i, { how: 'Очень длинное условие '.repeat(12) }))), view()).length < 40, 'long conditions do not blow the request up');
+  assert.equal(A.achChecks(chat, state(...Array.from({ length: 60 }, (_, i) => item(i, { how: 'Очень длинное условие '.repeat(12) }))), view()).length, 60, 'long conditions are asked about like the short ones');
   A.setTracked(s, 'achievements', false);
   assert.deepEqual(plain(A.achChecks(chat, s, view())), [], 'switched off: nothing is asked');
   assert.doesNotMatch(engine.slice(engine.indexOf('function achScanPart'), engine.indexOf('function achAwards')), /director/);
@@ -269,7 +269,7 @@ const give = (chat, s, at, quote, id = 'a1', more = {}) => A.achGive(s, chat, [{
   assert.deepEqual(plain(A.achPieces(heavy, 50, 10).map(x => x.length)), Array(10).fill(1));
   for (const x of ['This model\'s maximum context length is 128000 tokens', 'prompt is too long: 210000 tokens', 'context_length_exceeded']) assert.ok(A.achTooLong(Error(x)), x);
   for (const x of ['fetch failed', 'Too many requests', 'Unauthorized']) assert.ok(!A.achTooLong(Error(x)), x);
-  s.reading = { ...s.reading, posts: 1, chars: 0 };
+  s.reading = { ...s.reading, posts: 1, tokens: 0 };
   assert.deepEqual(plain(A.achRecent(chat, s).map(x => [x.post, x.text])), [[1, 'Лея вернула письмо, и чайка улетела.']]);
 }
 
@@ -307,10 +307,9 @@ assert.doesNotMatch(engine.match(/const SHARED_FIELDS=[^;]+;/)[0], /achievements
   const calls = engine.split('\n').filter(x => x.includes('makeProfile(') && !x.includes('function makeProfile')).flatMap(x => x.match(/makeProfile\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)/g) || []);
   assert.ok(calls.length >= 2);
   for (const call of calls) assert.match(call, /chat(?:\|\|\[\])?\)$/, 'the messages are given: ' + call);
-  const long = [player('Иди.'), bot('<think>тайная мысль</think>Начало сцены. ' + 'Дорога. '.repeat(900) + 'Конец.')], whole = plain(A.achWhole(long, 1));
-  assert.deepEqual(whole.map(x => x.role), ['player', 'reply']);
-  assert.match(whole[1].text, /^Начало сцены[\s\S]*Конец\.$/);
-  assert.match(A.achScanPart(s, A.achChecks(long, s, view()), whole), /Начало сцены/);
+  const long = bot('<think>тайная мысль</think>Начало <b>сцены</b>. ' + 'Дорога. '.repeat(9000) + '<style>.x{}</style>Конец.');
+  assert.match(A.achScene(long.mes), /^Начало сцены[\s\S]*Конец\.$/);
+  assert.match(A.achNoCode(long.mes).trim(), /^Начало <b>сцены<\/b>[\s\S]*Конец\.$/, 'the text itself stays verbatim: quotes are looked up in it');
 }
 // --- A mark made by mistake is taken back, the box still waits for its story; a received one does not ask for a match again.
 {
@@ -341,8 +340,6 @@ assert.doesNotMatch(engine.match(/const SHARED_FIELDS=[^;]+;/)[0], /achievements
   for (const bad of ['{}', 'I cannot help with this.', '{"happened":null}']) assert.throws(() => A.readAchFinds(bad, rows, { limit: 3, checks }));
   assert.equal(A.achSame(state(item(1)).achievements, checks).length, 1);
   assert.equal(A.achSame(state(item(1, { how: 'Другое' })).achievements, checks).length, 0);
-  const whole = A.achWhole([player('Иди.'), bot('Дорога. '.repeat(9000) + 'Конец.')], 1);
-  assert.ok(whole[1].text.length <= 16000 && whole[1].text.endsWith('Конец.'));
 }
 
 // --- Lorebooks: an entry the player has taken out stays out whatever is switched in the Tavern later.

@@ -19,7 +19,7 @@ assert.deepEqual(plain(A.mergePromptOverrides(undefined, { 'scene.core': 'А\r\n
 const multiline = Object.keys(A.PROMPT_FIELDS).find(id => A.PROMPT_FIELDS[id].value.includes('\n'));
 if (multiline) assert.deepEqual(plain(A.mergePromptOverrides({}, { [multiline]: A.PROMPT_FIELDS[multiline].value.replace(/\n/g, '\r\n') })), {}, 'form line breaks are not a change');
 assert.deepEqual(plain(A.mergePromptOverrides(saved, { unknown: 'x', toString: 'x' })), saved);
-assert.throws(() => A.mergePromptOverrides(saved, { 'scene.core': 'я'.repeat(24001) }), /24 000/);
+assert.equal(A.mergePromptOverrides(saved, { 'scene.core': 'я'.repeat(50000) })['scene.core'].length, 50000, 'a prompt of any length is saved');
 assert.deepEqual(saved, { 'planning.next': 'Мой текст арки.', 'service.skip': '' }, 'the saved object is not changed in place');
 
 // The same for the limits of one request.

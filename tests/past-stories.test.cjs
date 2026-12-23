@@ -47,7 +47,7 @@ v.quests.Q7.summary = 'Они дошли до берега. '.repeat(60);
 const last = plain(A.storiesForModel(v, chat)).slice(-3);
 assert.equal(last[2].outcome, 'Моя правка');
 assert.equal(last[1].outcome, '');
-assert.ok(last[0].outcome.length <= 600 && last[0].outcome.endsWith('берега.'));
+assert.equal(last[0].outcome, 'Они дошли до берега. '.repeat(60).trim(), 'the whole ending');
 
 // ── The ordinary reply ──
 const prompt = v => A.currentFocusPrompt(v, chat, []);

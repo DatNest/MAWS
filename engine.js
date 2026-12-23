@@ -3,14 +3,13 @@
 'use strict';
 const VERSION=43, KEY='maws_engine_universal_v1', LEGACY_KEYS=['maws_engine_avatar_v1'], PROMPT_ID='MAWS_UNIVERSAL_DIRECTOR';
 const MAX_TIMELINE_SNAPSHOTS=32;
-const NPC_APPEARANCE_LIMIT=320;
-const NPC_APPEARANCE_RULES='Appearance for a NovelAI V5 Character Prompt: only recognisable English Danbooru tags, lowercase, separated by commas, with spaces instead of underscores. Start with girl, boy or other if it is known; if the gender is unknown, do not guess it. Then lasting physical traits: age category, body type, skin, hair colour and length, hairstyle, eyes, distinctive features and anatomy. No name, clothes, pose, emotions, actions, background, style, quality tags, weights or negations. Do not contradict what has been played or the known canon. For an original NPC whose appearance is not described, you may suggest fitting missing traits: until the player confirms them, they are an editable draft, not a fact of the story. Example: boy, adult, short hair, black hair, brown eyes, tan skin, beard, scar on face. Up to 320 characters, without cutting a tag short.';
+const NPC_APPEARANCE_RULES='Appearance for a NovelAI V5 Character Prompt: only recognisable English Danbooru tags, lowercase, separated by commas, with spaces instead of underscores. Start with girl, boy or other if it is known; if the gender is unknown, do not guess it. Then lasting physical traits: age category, body type, skin, hair colour and length, hairstyle, eyes, distinctive features and anatomy. No name, clothes, pose, emotions, actions, background, style, quality tags, weights or negations. Do not contradict what has been played or the known canon. For an original NPC whose appearance is not described, you may suggest fitting missing traits: until the player confirms them, they are an editable draft, not a fact of the story. Example: boy, adult, short hair, black hair, brown eyes, tan skin, beard, scar on face.';
 // The built-in prompts are English, the roleplay often is not: the model has to be told
 // not to switch. Kept outside the editable prompts, so that a player's own text cannot lose it.
 const REPLY_LANGUAGE='LANGUAGE. These notes are in English only for convenience and do not set the language of the reply. Write it in the language of the roleplay, the one {{user}} writes in unless other instructions say otherwise, and use the same language for names, facts and thoughts inside the marks.';
 const SERVICE_LANGUAGE='LANGUAGE. Write every text in the language of the roleplay posts; if there are none, in the language of the player\'s wishes and the story facts. Keep JSON keys, IDs and listed values exactly as given. Copy quotes word for word and do not translate them.';
-function cleanNpcAppearance(value){return typeof value==='string'?value.trim().slice(0,NPC_APPEARANCE_LIMIT):'';}
-function generatedNpcAppearance(value){if(typeof value!=='string')return '';const text=value.replace(/[\r\n|⟦⟧]/g,' ').replace(/_/g,' ').replace(/\s+/g,' ').trim();if(text.length<=NPC_APPEARANCE_LIMIT)return text;const cut=text.slice(0,NPC_APPEARANCE_LIMIT);return cut.includes(',')?cut.slice(0,cut.lastIndexOf(',')).trim():cut;}
+function cleanNpcAppearance(value){return typeof value==='string'?value.trim():'';}
+function generatedNpcAppearance(value){return typeof value==='string'?value.replace(/[\r\n|⟦⟧]/g,' ').replace(/_/g,' ').replace(/\s+/g,' ').trim():'';}
 // Legacy profiles may contain URLs that should not silently contact other sites.
 function avatarSourceKind(value,URLCtor){
  if(typeof value!=='string')return null;
@@ -77,7 +76,7 @@ function rpDateHint(label,from,previousClock,skipRelative=false){
 // Detect ONLY explicit, narrated time transitions, never character dialogue or hypothetical plans.
 function rpNarratedPassage(text){
  const results=[];
- const paragraphs=String(text||'').slice(0,15000).split(/\n\s*\n/);
+ const paragraphs=String(text||'').split(/\n\s*\n/);
  const rx=/^\s*\*{0,2}\s*((?:спустя|через)\s+(?:(?:полтора\s+часа|полчаса|четверть\s+часа|час|\d+|один|одна|две|два|три|пять|десять|пятнадцать|двадцать|тридцать|сорок)[^,.!;\n*]{0,36})|(?:(?:прошло|прошел|минуло)\s+[^,.!;\n*]{0,40})|(?:(?:на\s+)?следующ(?:ее\s+утро|им\s+утром|ий\s+день)|наутро|послезавтра|завтра))(?=$|[^а-яё])/i;
  for(let i=0;i<paragraphs.length;i++){const paragraph=paragraphs[i];if(i>0&&!/^\s*\*/.test(paragraph))continue;const m=rx.exec(paragraph);if(!m)continue;const phrase=m[1].replace(/[—–].*$/,'').trim(),delta=rpElapsed(phrase),day=rpDateHint(phrase,'2000-01-01',null).date!=='2000-01-01';
   if(delta!==null)results.push({type:'elapsed',value:delta});
@@ -125,10 +124,10 @@ function rpCalendar(chat,until,base=null,format='',hud=true){
  function applyElapsed(minutes){if(minutes===null||!Number.isFinite(minutes)||minutes<1)return;if(lastClock===null){result.time=result.time.replace(/\s*·\s*\+\d+\s*мин.*$/,'')+' · время прошло';return;}const total=lastClock+minutes;result.date=rpAddDays(result.date,Math.floor(total/1440));lastClock=total%1440;result.time=rpFmtClock(lastClock)+' · '+(lastClock<5*60?'Ночь':lastClock<12*60?'Утро':lastClock<17*60?'День':lastClock<22*60?'Вечер':'Ночь');}
  function apply(time,place,ignoreRelative){if(!time&&!place)return;
   if(time){const candidate=rpDateHint(time,result.date,lastClock,ignoreRelative);const dayChanged=candidate.date!==result.date;result.date=candidate.date;if(dayChanged)delete result.dateText;
-   if(candidate.clock!==null){lastClock=candidate.clock;result.time=rpFmtClock(lastClock)+(String(time).includes(' · ')?' · '+String(time).split(' · ').slice(1).join(' · ').slice(0,35):'');}
-   else {const dur=ignoreRelative?null:rpElapsed(time);if(!dayChanged&&dur!==null&&/^(?:через|спустя|прошло|прошел|минуло|\+)/i.test(String(time).trim()))applyElapsed(dur);else {result.time=String(time).slice(0,70);lastClock=null;}}
+   if(candidate.clock!==null){lastClock=candidate.clock;result.time=rpFmtClock(lastClock)+(String(time).includes(' · ')?' · '+String(time).split(' · ').slice(1).join(' · '):'');}
+   else {const dur=ignoreRelative?null:rpElapsed(time);if(!dayChanged&&dur!==null&&/^(?:через|спустя|прошло|прошел|минуло|\+)/i.test(String(time).trim()))applyElapsed(dur);else {result.time=String(time);lastClock=null;}}
   }
-  if(place)result.place=String(place).slice(0,100);
+  if(place)result.place=String(place);
  }
  for(let i=(base?base.index+1:0);i<=until&&i<chat.length;i++){
   const msg=chat[i],text=mawsRpText(msg?.mes);
@@ -153,10 +152,63 @@ function rpCalendar(chat,until,base=null,format='',hud=true){
 }
 
 // ── How MAWS reads the posts: own cleaning rules and an own wording of a scene change ──
-const READING_POSTS=14,READING_CHARS=1900,READING_TEXT_LIMIT=8000,SCENE_FORMAT_LIMIT=400;
+// How much is read is counted in tokens. The player changes every number; 0 takes everything.
+const READING_POSTS=14,READING_TOKENS=1000;
+const READING_ROOMS={lore:8000,achLore:30000,goals:18000};
+// Every model has its own tokens, so this is a quick count of our own: in Russian and in English it is
+// close to the current GPT and Llama ones, needs no request and gives the same number every time.
+const TOKEN_KINDS=[[1,/[a-z]/i],[2,/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u],[3,/[\p{L}\p{M}]/u],[4,/\p{N}/u],[5,/\n/],[6,/\s/]];
+let tokenKinds=null;
+function tokenKind(code){
+ tokenKinds||=new Uint8Array(65536);
+ if(!tokenKinds[code]){
+  const char=String.fromCharCode(code);
+  // The second half of an emoji belongs to the first.
+  tokenKinds[code]=code>=0xdc00&&code<=0xdfff?8:TOKEN_KINDS.find(([,test])=>test.test(char))?.[0]||7;
+ }
+ return tokenKinds[code];
+}
+// Words, numbers and signs one after another: where each begins and what it costs.
+function eachToken(text,take){
+ for(let i=0;i<text.length;){
+  const from=i,kind=tokenKind(text.charCodeAt(i++));
+  if(kind===7||kind===8){while(i<text.length&&tokenKind(text.charCodeAt(i))===8)i++;take(from,.9);continue;}
+  const word=kind<=3;
+  let latin=0,own=0;if(kind===1)latin=1;else if(kind===2)own=1;
+  for(;i<text.length;i++){
+   const next=tokenKind(text.charCodeAt(i));if(word?next>3:next!==kind)break;
+   if(next===1)latin++;else if(next===2)own++;
+  }
+  if(kind===6)continue;
+  const size=i-from;
+  take(from,kind===5?1:kind===4?Math.ceil(size/3):Math.max(1,latin/5.5+own+(size-latin-own)/2.4));
+ }
+}
+function textTokens(text){let n=0;eachToken(String(text??''),(_from,cost)=>{n+=cost;});return Math.ceil(n);}
+// An entry of a lorebook or a post that is asked about again and again is counted once.
+const entryTokens=(known=>x=>{if(!known.has(x))known.set(x,textTokens(x.content??x.text));return known.get(x);})(new WeakMap());
+// How many characters of this very text make so many tokens.
+const tokenChars=(text,tokens)=>Math.max(1,Math.floor(text.length*tokens/Math.max(1,textTokens(text))));
+// The last tokens of a text. It never starts in the middle of a word; 0 is the whole text.
+function tokenTail(text,limit){
+ if(!limit)return text;
+ const parts=[];let used=0,from=-1;
+ eachToken(text,(at,cost)=>{parts.push([at,cost]);used+=cost;});
+ if(Math.ceil(used)<=limit)return text;
+ used=0;
+ for(let i=parts.length-1;i>=0;i--){used+=parts[i][1];if(used>limit)break;from=parts[i][0];}
+ return from<0?text.slice(-tokenChars(text,limit)):text.slice(from);
+}
+const tokensLabel=n=>{const x=n<1000?n:Math.round(n/100)*100;return x.toLocaleString('ru')+' '+achPlural(x,'токен','токена','токенов');};
 function normalizeReading(raw){
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{},whole=(value,min,fallback)=>Number.isInteger(value)&&value>=min?value:fallback;
- return {posts:whole(x.posts,1,READING_POSTS),chars:whole(x.chars,0,READING_CHARS),strip:typeof x.strip==='string'?x.strip.slice(0,READING_TEXT_LIMIT):''};
+ // Before 23.12.2026 the numbers were characters. In Russian a token is about two of them.
+ if(x.tokens===undefined&&Number.isInteger(x.chars)&&x.chars>=0){
+  const tokens=n=>Number.isInteger(n)?Math.ceil(n/2):undefined;
+  return normalizeReading({...x,chars:undefined,tokens:x.chars===1900?READING_TOKENS:tokens(x.chars),...Object.fromEntries(Object.keys(READING_ROOMS).map(key=>[key,tokens(x[key])]))});
+ }
+ return {posts:whole(x.posts,1,READING_POSTS),tokens:whole(x.tokens,0,READING_TOKENS),strip:typeof x.strip==='string'?x.strip:'',
+  ...Object.fromEntries(Object.entries(READING_ROOMS).map(([key,usual])=>[key,whole(x[key],0,usual)]))};
 }
 const literalPattern=text=>text.replace(/[.*+?^${}()|[\]\\\/]/g,'\\$&');
 // A repeated group that repeats or branches inside may never finish on a long post.
@@ -279,10 +331,12 @@ function sceneBreaks(text,format=''){
  }
  return out.sort((a,b)=>a.index-b.index);
 }
+// A picture written into the post itself is thousands of letters without a meaning.
+const noPictures=text=>String(text??'').replace(/data:[\w.+-]+\/[\w.+-]+;base64,[\w+/=-]+/gi,'');
 // A post for planning and summaries: no service marks, the scene change in plain words, own rules applied.
 // The check of goals reads the post as it is: it has to find exact quotes.
 function readablePost(msg,s){
- const raw=dropMarks(mawsRpText(msg?.mes)).replace(/<!--[\s\S]*?-->/g,'').replace(/\[\/?MAWS_INTERVAL\]/g,'');
+ const raw=noPictures(dropMarks(mawsRpText(msg?.mes))).replace(/<!--[\s\S]*?-->/g,'').replace(/\[\/?MAWS_INTERVAL\]/g,'');
  let text='',at=0;
  for(const x of sceneBreaks(raw,s?.sceneFormat)){text+=raw.slice(at,x.index)+'— '+x.time+' · '+x.place+' —';at=x.end;}
  text+=raw.slice(at);
@@ -355,7 +409,7 @@ function normalizeSpeakerStyles(raw){
  const styles=[],taken=new Set();
  for(const x of Array.isArray(raw)?raw:[]){
   if(!x||typeof x.id!=='string'||!/^[A-Z][A-Z0-9_]*$/.test(x.id)||typeof x.name!=='string'||!x.name.trim()||!speechHex(x.color)||x.id===SPEECH_VOICE||taken.has(x.id))continue;
-  const style={id:x.id,name:x.name.slice(0,70),color:x.color};taken.add(x.id);
+  const style={id:x.id,name:x.name,color:x.color};taken.add(x.id);
   const aliases=(Array.isArray(x.aliases)?x.aliases:[]).filter(id=>typeof id==='string'&&/^[A-Z][A-Z0-9_]*$/.test(id)&&id!==x.id).slice(-MAX_ALIASES);
   if(aliases.length)style.aliases=aliases;
   if(x.auto===true)style.auto=true;
@@ -366,7 +420,7 @@ function normalizeSpeakerStyles(raw){
 }
 function normalizeSpeech(raw,styles){
  const source=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{color:(Array.isArray(styles)?styles:[]).find(x=>x?.id===SPEECH_VOICE)?.color};
- return {mode:source.mode==='one'?'one':'each',format:Object.hasOwn(SPEECH_FORMATS,source.format)?source.format:'auto',sample:typeof source.sample==='string'?source.sample.slice(0,400):'',color:speechHex(source.color)?source.color:''};
+ return {mode:source.mode==='one'?'one':'each',format:Object.hasOwn(SPEECH_FORMATS,source.format)?source.format:'auto',sample:typeof source.sample==='string'?source.sample:'',color:speechHex(source.color)?source.color:''};
 }
 
 function colorDistance(a,b){
@@ -493,7 +547,7 @@ function syncSpeakers(styles,{people=[],found=[],ignored=[],player=''}={}){
  const add=(id,name)=>{
   if(next.length>=MAX_SPEAKERS)return;
   const used=next.map(x=>x.color),oldColor=Object.hasOwn(SPEECH_OLD_COLORS,id)?SPEECH_OLD_COLORS[id]:'';
-  const style={id:freeMarker(id,takenMarkers(next)),name:String(name).slice(0,70),color:oldColor&&!used.includes(oldColor)?oldColor:nextSpeakerColor(used),auto:true,autoColor:true};
+  const style={id:freeMarker(id,takenMarkers(next)),name:String(name),color:oldColor&&!used.includes(oldColor)?oldColor:nextSpeakerColor(used),auto:true,autoColor:true};
   next.push(style);alive.add(style);
  };
  const cast=new Map(),firsts=new Map();
@@ -510,7 +564,7 @@ function syncSpeakers(styles,{people=[],found=[],ignored=[],player=''}={}){
    ||(gone?null:next.find(x=>x.id===id&&(!vague||x.name===nameFromMarker(id))))
    ||(vague||gone?null:next.find(x=>free(x)&&x.aliases?.includes(id)))
    ||(single&&first!==id?next.find(x=>x.id===first&&free(x)&&(x.name===nameFromMarker(first)||key.startsWith(keyOf(x)+' '))):null);
-  if(style){if(style.auto&&!keyOf(style).startsWith(key+' '))style.name=name.slice(0,70);}
+  if(style){if(style.auto&&!keyOf(style).startsWith(key+' '))style.name=name;}
   else if(single&&first===id&&!vague){
    // The card now says just «Анна»: it is the same Anna Grey.
    const longer=next.filter(x=>x.id.startsWith(id+'_')&&keyOf(x).startsWith(key+' ')&&free(x));
@@ -596,7 +650,7 @@ function parseSpeakerTable(content){
   if(!name)continue;
   const both=/^(.*?)\s*(?:→|->|=>|[|,;(—–-])?\s*(#[0-9a-f]{6})\)?$/i.exec(name[2]),label=both?both[1].trim():name[2];
   if(both)colors.set(name[1],both[2].toLowerCase());
-  if(/\p{L}/u.test(label))names.set(name[1],label.slice(0,70));
+  if(/\p{L}/u.test(label))names.set(name[1],label);
  }
  const ids=[...new Set([...names.keys(),...colors.keys()])].filter(id=>validSpeakerMarker(id)&&(id===SPEECH_VOICE||!SPEECH_RESERVED.has(id)));
  return ids.map(id=>({id,name:names.get(id)||nameFromMarker(id),named:names.has(id),color:colors.get(id)||''}));
@@ -730,10 +784,10 @@ function hudDate(text){
 }
 function hudClock(text){
  const [head,...rest]=String(text||'').split('|').map(x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim());
- let clock=rpClock(head);if(clock===null)return [head,...rest].filter(Boolean).join(' · ').slice(0,70);
+ let clock=rpClock(head);if(clock===null)return [head,...rest].filter(Boolean).join(' · ');
  if(/\d\s*p\.?m\b/i.test(head)&&clock<720)clock+=720;else if(/\d\s*a\.?m\b/i.test(head)&&clock>=720)clock-=720;
  const part=rest.find(Boolean)||'';
- return rpFmtClock(clock)+(part?' · '+(part[0].toLocaleUpperCase('ru')+part.slice(1)).slice(0,35):'');
+ return rpFmtClock(clock)+(part?' · '+part[0].toLocaleUpperCase('ru')+part.slice(1):'');
 }
 function hudFields(body){
  const text=body.replace(/\x60{3}(?:json|yaml)?/gi,'').trim(),word=x=>typeof x==='string'||typeof x==='number'?String(x).trim():'';
@@ -764,8 +818,7 @@ function hudScene(msg){
   if(body!==null){
    const raw=hudFields(body),line=x=>x.replace(/[\r\n⟦⟧]/g,' ').replace(/\s+/g,' ').trim(),empty=x=>/^(?:empty|none|n\/?a|null|undefined|unknown|неизвестно|нет|[—–?.-]+)$/i.test(x)?'':x;
    const place=empty(line(raw.place)),date=empty(line(raw.date)),iso=hudDate(date);
-   scene={time:empty(line(raw.time))&&hudClock(raw.time),dateISO:iso,dateText:iso?'':date.slice(0,70),
-    place:place.length>100?place.slice(0,100).replace(/,[^,]*$/,''):place};
+   scene={time:empty(line(raw.time))&&hudClock(raw.time),dateISO:iso,dateText:iso?'':date,place};
    if(!scene.time&&!date&&!place)scene=null;
   }
  }
@@ -903,12 +956,7 @@ function hudReader(identity,notes){
  };
  return {read,owner,same:(a,b)=>sameHudName(a,b,words)};
 }
-// «друг детства, тепло, но настороже» is a status; a whole sentence is cut at a comma.
-function hudStatus(text){
- const line=String(text||'').replace(/\s+/g,' ').trim();if(line.length<=MAX_RELATION_STATUS)return line;
- const cut=line.slice(0,MAX_RELATION_STATUS+1),at=Math.max(cut.lastIndexOf(','),cut.lastIndexOf('.'),cut.lastIndexOf('('));
- return (at>=12?cut.slice(0,at):cut.slice(0,MAX_RELATION_STATUS).replace(/\s+\S*$/,'')).trim();
-}
+const hudStatus=text=>String(text||'').replace(/\s+/g,' ').trim();
 function sceneDate(scene){return scene?.dateText||rpDateFormat(scene?.dateISO);}
 function contentFp(m){return `${m?.swipe_id??0}:${hash(mawsRpText(m?.mes).trimEnd())}`;}
 // Previously saved snapshots used hashes of the entire message, HUD included.
@@ -1074,6 +1122,14 @@ async function mawsFitRequestInput(c,system,instruction,settings,intent){
      if(count<=limit)return candidate;
     }
    }
+  }
+ }
+ if(intent==='scene-scan'){
+  const pos=instruction.lastIndexOf(marker);let posts;try{posts=JSON.parse(instruction.slice(pos+marker.length)).slice(-2);}catch{}
+  if(posts?.length)for(let size=Math.max(...posts.map(x=>String(x.text).length));size>800;){
+   size=Math.floor(size*.6);
+   const candidate=instruction.slice(0,pos+marker.length)+JSON.stringify(posts.map(x=>({...x,text:String(x.text).slice(-size).replace(/^\S*\s/,'')})));
+   count=await mawsLocalInputTokens(c,system,candidate);if(count<=limit)return candidate;
   }
  }
  const error=Error('MAWS: запрос не помещается в лимит входа ('+count+' из '+limit+' токенов по локальной оценке). Увеличь лимит (Настройки → Лимиты запросов) или сократи источники. Запрос не отправлен.');
@@ -1343,13 +1399,12 @@ return Object.freeze({MEANINGS:Object.freeze(MEANINGS),label,inks,look});
 // ── Achievements: a shelf of matchboxes, invented for this very story ──
 // An item keeps its proof next to it, not a finished state: whether it is received is worked out from the chat every
 // time. A swiped, regenerated or deleted reply takes its achievement back, and returning to it gives it back.
-const ACH_LIMIT=200,ACH_ASKED=60,ACH_ASKED_ROOM=8000,ACH_QUOTE=12,ACH_NEAR=30,ACH_WAS=4,ACH_READS=40;
+const ACH_LIMIT=200,ACH_ASKED=60,ACH_QUOTE=12,ACH_NEAR=30,ACH_WAS=4,ACH_READS=40;
 // Posts are read whole: a giant one goes in several rows. One request holds about 60 thousand tokens of Russian text.
 const ACH_POST=40000,ACH_PIECE_ROOM=200000;
-const ACH_TEXT={title:70,text:240,how:240,source:90,quote:300,when:90,where:100,who:60};
 const ACH_NUMBERS={count:[0,20,12],piece:[20,100,50]};
-const achText=(value,limit)=>String(value??'').replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim().slice(0,limit);
-const achNames=value=>[...new Set((Array.isArray(value)?value:[]).filter(x=>typeof x==='string').map(x=>achText(x,ACH_TEXT.who)).filter(Boolean))].slice(0,6);
+const achText=value=>String(value??'').replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim();
+const achNames=value=>[...new Set((Array.isArray(value)?value:[]).filter(x=>typeof x==='string').map(x=>achText(x)).filter(Boolean))].slice(0,6);
 const achLink=value=>/^(?:quest|mystery):/.test(String(value||''))&&String(value).length<=140?String(value):'';
 function normalizeAchPlan(raw){
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{},out={wish:achTextLines(x.wish)};
@@ -1357,23 +1412,23 @@ function normalizeAchPlan(raw){
  for(const [key,[min,max,usual]] of Object.entries(ACH_NUMBERS))out[key]=Number.isInteger(x[key])?clamp(x[key],min,max):usual;
  // Only what differs from the usual: a book taken off or added, entries switched against their state in the Tavern.
  out.books=(Array.isArray(x.books)?x.books:[]).filter(b=>typeof b?.name==='string'&&b.name.trim()).slice(0,120)
-  .map(b=>({name:b.name.slice(0,180),on:b.on!==false,added:b.added===true,flip:[...new Set((Array.isArray(b.flip)?b.flip:[]).map(String))].slice(0,3000)}));
+  .map(b=>({name:b.name,on:b.on!==false,added:b.added===true,flip:[...new Set((Array.isArray(b.flip)?b.flip:[]).map(String))].slice(0,3000)}));
  return out;
 }
-function achTextLines(value){return typeof value==='string'?value.replace(/[⟦⟧]/g,'').trim().slice(0,1200):'';}
+function achTextLines(value){return typeof value==='string'?value.replace(/[⟦⟧]/g,'').trim():'';}
 function normalizeAchProof(raw){
  if(!raw||typeof raw!=='object'||!['story','manual'].includes(raw.by))return null;
  const at=Number.isInteger(raw.at)&&raw.at>=0?raw.at:-1;if(raw.by==='story'&&(at<0||typeof raw.body!=='string'))return null;
  return {by:raw.by,at,sig:String(raw.sig||''),sent:String(raw.sent||''),body:String(raw.body||''),mine:raw.mine===true,
-  quote:achText(raw.quote,ACH_TEXT.quote),when:achText(raw.when,ACH_TEXT.when),where:achText(raw.where,ACH_TEXT.where),who:achNames(raw.who),...(raw.unlit===true?{unlit:true}:{}),...(raw.moved===true?{moved:true}:{})};
+  quote:achText(raw.quote),when:achText(raw.when),where:achText(raw.where),who:achNames(raw.who),...(raw.unlit===true?{unlit:true}:{}),...(raw.moved===true?{moved:true}:{})};
 }
 function normalizeAchievements(raw){
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{},ids=new Set(),items=[];
  for(const item of Array.isArray(x.items)?x.items:[]){
-  const title=achText(item?.title,ACH_TEXT.title),id=String(item?.id||'');
+  const title=achText(item?.title),id=String(item?.id||'');
   if(!title||!/^a[0-9a-z]{1,12}$/.test(id)||ids.has(id)||items.length>=ACH_LIMIT)continue;
   ids.add(id);const was=(Array.isArray(item.was)?item.was:[]).map(normalizeAchProof).filter(y=>y?.by==='story').slice(-ACH_WAS),link=achLink(item.link),not=(Array.isArray(item.not)?item.not:[]).filter(y=>typeof y==='string').slice(-12);
-  items.push({id,title,text:achText(item.text,ACH_TEXT.text),how:achText(item.how,ACH_TEXT.how),source:achText(item.source,ACH_TEXT.source),
+  items.push({id,title,text:achText(item.text),how:achText(item.how),source:achText(item.source),
    art:Object.hasOwn(ACH_PRINT.MEANINGS,item.art)?item.art:'star',...(item.secret===true?{secret:true}:{}),...(item.peeked===true?{peeked:true}:{}),...(link?{link}:{}),...(not.length?{not}:{}),...(was.length?{was}:{}),got:normalizeAchProof(item.got)});
  }
  const links=list=>[...new Set((Array.isArray(list)?list:[]).map(achLink).filter(Boolean))].slice(-600);
@@ -1384,13 +1439,21 @@ function normalizeAchievements(raw){
 }
 // Real replies carry more than the scene: reasoning in tags, whole pages of styles and scripts drawn by cards.
 // What was only thought over has not happened, and the code would crowd the story out of the request.
-function achScene(text){
- let out=String(text??'').replace(/\[HUD\](?=\s*(?:\x60{3}|\{))[\s\S]*?\[\/HUD\]/gi,' ');if(!out.includes('<'))return out;
- const pairs=/<(think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection|style|script|svg|head|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,before=out;
- out=out.replace(/<!--[\s\S]*?-->/g,'').replace(pairs,' ');
+function achNoCode(text){
+ let out=noPictures(text).replace(/\[HUD\](?=\s*(?:\x60{3}|\{))[\s\S]*?\[\/HUD\]/gi,' ');if(!out.includes('<'))return out;
+ out=out.replace(/<!--[\s\S]*?-->/g,'').replace(/<(style|script|svg|head|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ');
+ let told=out.replace(/<(think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,' ');
  // The opening tag may have stayed in the prefill of the preset.
- if(!/<think/i.test(before))out=out.replace(/^[\s\S]*?<\/think(?:ing)?\s*>/i,'');
- return out.replace(/<\/?(?:a|b|i|u|s|q|em|strong|span|font|mark|small|sub|sup)\b[^>]*>/gi,'').replace(/<\/?[a-z][^>]*>/gi,' ')
+ if(!/<think/i.test(out))told=told.replace(/^[\s\S]*?<\/think(?:ing)?\s*>/i,'');
+ if(/\p{L}{2}/u.test(told.replace(/<[^>]*>/g,' ')))return told;
+ // Nothing is left. Some models put the whole drawn scene inside these tags or only close them at the end:
+ // then the tags go and the story stays. Plain thoughts alone are not a scene.
+ const drawn=!/<think/i.test(out)||/<(?!think|thoughts|reasoning|analysis|plan|scratchpad|reflection)[a-z]/i.test(String(text??''));
+ return !drawn?told:out.replace(/<\/?(?:think|thinking|thoughts|reasoning|analysis|plan|planning|scratchpad|reflection)\b[^>]*>/gi,' ');
+}
+function achScene(text){
+ const out=achNoCode(text);
+ return !String(text??'').includes('<')?out:out.replace(/<\/?(?:a|b|i|u|s|q|em|strong|span|font|mark|small|sub|sup)\b[^>]*>/gi,'').replace(/<\/?[a-z][^>]*>/gi,' ')
   .replace(/&(nbsp|quot|amp|lt|gt|#39);/g,(_,x)=>({nbsp:' ',quot:'"',amp:'&',lt:'<',gt:'>','#39':"'"})[x]).replace(/[ \t]{2,}/g,' ').replace(/(?:\n[ \t]*){3,}/g,'\n\n').trim();
 }
 // Models change quotation marks, dashes and asterisks when they copy; the words have to be the same.
@@ -1416,8 +1479,6 @@ function achGrown(m,body){
 }
 const achBody=m=>achPrint(m).body;
 const achFolded=m=>{const p=achPrint(m);return p.folded??=achFold(achScene(dropMarks(mawsRpText(m.mes))));};
-const ACH_EXCHANGE=16000;
-const achWhole=(chat,at)=>[at-1,at].filter(i=>achPost(chat[i])&&(i===at||chat[i].is_user)).map(i=>({role:chat[i].is_user?'player':'reply',text:achScene(dropMarks(mawsRpText(chat[i].mes))).slice(-ACH_EXCHANGE)}));
 // What the check of the scene has read: the reply and the player's post it answers.
 const achExchange=(chat,at)=>(achPost(chat[at-1])&&chat[at-1].is_user&&!chat[at].is_user?achFolded(chat[at-1])+' ':'')+achFolded(chat[at]);
 // Where the proof stands now; −1 when the message is gone or tells something else.
@@ -1461,13 +1522,13 @@ function achStories(v){
   const d=v.defs?.[id];if(q?.status!=='completed'||!d?.title)continue;
   const at=(v.completions||[]).findLast(x=>x.id===id&&x.status==='completed')?.at;
   const ended=q.endedAt&&(q.endedAt.date||q.endedAt.time)?achWhen({dateISO:q.endedAt.date,time:q.endedAt.time}):'';
-  out.push({link:'quest:'+id,title:achText(d.title,ACH_TEXT.title),text:achText(storyOutcome(q.summary)||d.short||'Задание выполнено.',ACH_TEXT.text),from:'Задание «'+d.title+'»',at:Number.isInteger(at)?at:-1,when:ended,quote:'',
+  out.push({link:'quest:'+id,title:achText(d.title),text:achText(storyOutcome(q.summary)||d.short||'Задание выполнено.'),from:'Задание «'+d.title+'»',at:Number.isInteger(at)?at:-1,when:ended,quote:'',
    art:d.type==='main'?'trophy':{Романтика:'rose',Расследование:'glass',Приключение:'road',Драма:'scales'}[genreOf(d)]||'mug'});
  }
  if(tracks(v,'investigation'))for(const [id,state] of Object.entries(v.mysteries||{})){
   const d=v.mysteryDefs?.[id];if(state?.status!=='solved'||!d?.title)continue;
   const step=(d.steps||[]).findLast(x=>state.marks?.[x.id]?.state==='done'),mark=step&&state.marks[step.id];
-  out.push({link:'mystery:'+id,title:achText(d.title,ACH_TEXT.title),text:achText(d.truth||step?.reveal||'Тайна раскрыта.',ACH_TEXT.text),from:'Тайна «'+d.title+'»',at:[mark?.at,state.solvedAt].find(x=>Number.isInteger(x)&&x>=0)??-1,when:'',quote:Number.isInteger(mark?.at)&&mark.at>=0?achText(mark.quote,ACH_TEXT.quote):'',art:'puzzle'});
+  out.push({link:'mystery:'+id,title:achText(d.title),text:achText(d.truth||step?.reveal||'Тайна раскрыта.'),from:'Тайна «'+d.title+'»',at:[mark?.at,state.solvedAt].find(x=>Number.isInteger(x)&&x>=0)??-1,when:'',quote:Number.isInteger(mark?.at)&&mark.at>=0?achText(mark.quote):'',art:'puzzle'});
  }
  return out;
 }
@@ -1497,18 +1558,14 @@ function achChecks(chat,s,v){
  if(!tracks(s,'achievements'))return [];
  return achAsked(achShelf(chat,s,v),v).asked;
 }
-// The newest first, as many as a small request can hold: the check comes with every reply.
+// The newest ones: the check comes with every reply.
 function achAsked(shelf,v){
- const open=shelf.filter(x=>x.state==='ahead'&&!achWaits(v,x.link)),asked=[];let room=ACH_ASKED_ROOM;
- for(const x of [...open].reverse()){
-  const one={id:x.id,condition:x.how||x.text};room-=one.condition.length+35;
-  if(room<0||asked.length>=ACH_ASKED)break;asked.unshift(one);
- }
+ const open=shelf.filter(x=>x.state==='ahead'&&!achWaits(v,x.link)),asked=open.slice(-ACH_ASKED).map(x=>({id:x.id,condition:x.how||x.text}));
  return {asked,left:open.length-asked.length};
 }
-function achScanPart(s,checks,exchange=[]){
+function achScanPart(s,checks){
  if(!checks.length)return '';
- return promptValue(s,'service.achievementCheck')+' Add the field achieved to the JSON: [{"id":"identifier","quote":"a verbatim phrase of at least 12 characters from the latest exchange","who":["names of those who took part"]}]. If nothing has been fulfilled, return an empty list. Achievements: '+JSON.stringify(checks)+'. The latest exchange in full, for this check only: '+JSON.stringify(exchange)+'. ';
+ return promptValue(s,'service.achievementCheck')+' Add the field achieved to the JSON: [{"id":"identifier","quote":"a verbatim phrase of at least 12 characters from the latest exchange","who":["names of those who took part"]}]. If nothing has been fulfilled, return an empty list. Achievements: '+JSON.stringify(checks)+'. The latest exchange is the last reply in Messages and the message of the player right before it. ';
 }
 // The shelf may have been replaced while the model was reading: the same number must still mean the same box.
 const achSame=(a,checks)=>checks.filter(x=>a.items.some(y=>y.id===x.id&&(y.how||y.text)===x.condition));
@@ -1517,18 +1574,18 @@ function achAwards(items,text,checks){
  const open=new Set(checks.map(x=>x.id)),folded=achFold(text),out=[];
  for(const x of Array.isArray(items)?items.slice(0,20):[]){
   const id=String(x?.id||'').trim();if(!open.has(id)||typeof x.quote!=='string'||!achQuoted(x.quote,folded))continue;
-  open.delete(id);out.push({id,quote:achText(x.quote,ACH_TEXT.quote),who:achNames(x.who)});
+  open.delete(id);out.push({id,quote:achText(achScene(x.quote)),who:achNames(x.who)});
  }
  return out;
 }
 function achWhen(scene){
  const day=scene?.dateText||(scene?.dateISO?rpDateFormat(scene.dateISO):''),time=scene?.time&&scene.time!==START_SCENE.time?scene.time:'';
- return achText([day,time].filter(Boolean).join(', '),ACH_TEXT.when);
+ return achText([day,time].filter(Boolean).join(', '));
 }
-const achWhere=scene=>scene?.place&&scene.place!==START_SCENE.place?achText(scene.place,ACH_TEXT.where):'';
+const achWhere=scene=>scene?.place&&scene.place!==START_SCENE.place?achText(scene.place):'';
 function achProof(chat,at,{quote='',who=[],scene=null,place='',time='',unlit=false}){
  const m=chat[at];
- return {by:'story',at,sig:fp(m),sent:String(m?.send_date??''),body:achBody(m),mine:!!m?.is_user,quote:achText(quote,ACH_TEXT.quote),when:achWhen(scene)||achText(time,ACH_TEXT.when),where:achWhere(scene)||achText(place,ACH_TEXT.where),who:achNames(who),...(unlit?{unlit:true}:{})};
+ return {by:'story',at,sig:fp(m),sent:String(m?.send_date??''),body:achBody(m),mine:!!m?.is_user,quote:achText(quote),when:achWhen(scene)||achText(time),where:achWhere(scene)||achText(place),who:achNames(who),...(unlit?{unlit:true}:{})};
 }
 // The player said that this message does not count: it must not bring the same box again.
 // Two marks: by the text and by the time it was sent, for the text may be corrected later.
@@ -1637,7 +1694,7 @@ function achList(raw,key){
  throw Error(replyCutOff(raw)?'ответ модели оборвался на середине. Увеличь лимит ответа: Настройки → Лимиты запросов':'в ответе модели нет достижений');
 }
 function achIdea(raw){
- const title=achText(raw?.title??raw?.name,ACH_TEXT.title),text=achText(raw?.text??raw?.description,ACH_TEXT.text),how=achText(raw?.how??raw?.condition,ACH_TEXT.how),art=String(raw?.art||'').trim();
+ const title=achText(raw?.title??raw?.name),text=achText(raw?.text??raw?.description),how=achText(raw?.how??raw?.condition),art=String(raw?.art||'').trim();
  return title&&(text||how)?{title,text:text||how,how:how||text,art:Object.hasOwn(ACH_PRINT.MEANINGS,art)?art:'star'}:null;
 }
 function readAchIdeas(raw,{count,secret=false,links=[],known=[]}){
@@ -1646,7 +1703,7 @@ function readAchIdeas(raw,{count,secret=false,links=[],known=[]}){
   const idea=achIdea(x);if(!idea||names.has(achTitleKey(idea.title)))continue;
   names.add(achTitleKey(idea.title));
   const link=free.delete(String(x.for||''))?String(x.for):'';
-  out.push({...idea,source:achText(x.source,ACH_TEXT.source),...(secret&&x.secret===true?{secret:true}:{}),...(link?{link}:{})});
+  out.push({...idea,source:achText(x.source),...(secret&&x.secret===true?{secret:true}:{}),...(link?{link}:{})});
   if(out.length>=count)break;
  }
  return out;
@@ -1656,7 +1713,7 @@ function readAchFinds(raw,rows,{limit,known=[],checks=[]}){
  const {data,list}=achList(raw,'happened'),names=new Set(known.map(x=>achTitleKey(x.title))),open=new Set(checks.map(x=>x.id));
  const folded=new Map(),fold=row=>{if(!folded.has(row))folded.set(row,achFold(row.text));return folded.get(row);};
  const at=x=>{const named=rows.find(r=>r.post===Number(x?.post));return typeof x?.quote!=='string'?null:[named,...rows].find(r=>r&&achQuoted(x.quote,fold(r)))||null;};
- const about=(x,row)=>({post:row.post,quote:achText(x.quote,ACH_TEXT.quote),who:achNames(x.who),place:achText(x.place,ACH_TEXT.where),time:achText(x.time,ACH_TEXT.when)});
+ const about=(x,row)=>({post:row.post,quote:achText(x.quote),who:achNames(x.who),place:achText(x.place),time:achText(x.time)});
  const happened=[],achieved=[];
  for(const x of Array.isArray(data.achieved)?data.achieved:[]){
   const id=String(x?.id||'').trim(),row=open.has(id)&&at(x);if(!row)continue;
@@ -1674,17 +1731,17 @@ function achRows(chat,s,from=0){
  const rows=[];
  for(let i=Math.max(0,from);i<chat.length;i++){
   const m=chat[i];if(!achPost(m)||mawsHiddenDomPost(i))continue;
-  const text=achScene(readablePost(m,s)),author=m.is_user?'{{user}}':String(m.name||'narrator').slice(0,85);
+  const text=achScene(readablePost(m,s)),author=m.is_user?'{{user}}':String(m.name||'narrator');
   for(let at=0;at<text.length;at+=ACH_POST)rows.push({post:i,author,text:text.slice(at,at+ACH_POST),body:achBody(m)});
  }
  return rows;
 }
 // The last posts for thinking new ones up: as many as the settings say.
 function achRecent(chat,s){
- const {posts,chars}=s.reading,out=[];
+ const {posts,tokens}=s.reading,out=[];
  for(let i=chat.length-1;i>=0&&out.length<posts;i--){
   const m=chat[i];if(!achPost(m)||m.is_system||mawsHiddenDomPost(i))continue;
-  const text=achScene(readablePost(m,s));if(text)out.unshift({post:i,author:m.is_user?'{{user}}':'narrator',text:chars?text.slice(-chars):text});
+  const text=achScene(readablePost(m,s));if(text)out.unshift({post:i,author:m.is_user?'{{user}}':'narrator',text:tokenTail(text,tokens)});
  }
  return out;
 }
@@ -1714,12 +1771,11 @@ function achRead(reads,rows){
  return [...reads.filter(x=>!fresh.some(y=>y.at===x.at)),...fresh].slice(-ACH_READS);
 }
 // Lorebooks of the window: which entries go to the model.
-const ACH_LORE_ROOM=60000;
 const achEntryOn=(book,entry)=>{const id=String(entry.uid);return book.flip.has('+'+id)||!book.flip.has('-'+id)&&(entry.enabled!==false)!==book.flip.has(id);};
-function achLoreText(books,focus,room=ACH_LORE_ROOM){
+function achLoreText(books,focus,room=READING_ROOMS.achLore){
  const list=books.filter(b=>b.on).flatMap(b=>b.entries.filter(e=>achEntryOn(b,e)).map(e=>({name:String(e.name||'Entry'),content:e.content.trim(),keys:e.keys||[],bonus:e.constant?4:0})));
- const size=list.reduce((n,e)=>n+e.content.length,0);
- return memoryText(size>room?topicalEntries(list,focus,room):list);
+ const size=list.reduce((n,e)=>n+textTokens(e.content),0);
+ return memoryText(room&&size>room?topicalEntries(list,focus,room):list);
 }
 const achPlural=(n,one,few,many)=>n%10===1&&n%100!==11?one:n%10>1&&n%10<5&&(n%100<10||n%100>20)?few:many;
 // How the panel is drawn. The colours and the font of the theme work in every look.
@@ -1745,7 +1801,7 @@ function fromStudio(raw){
  if(raw.relationsEnabled===false){out.display={...raw.display,relations:false};out.romanceTracking=false;}
  return out;
 }
-function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book.slice(0,180)}:null;return {...defaultState(),...current,look:LOOKS.includes(raw.look)?raw.look:'plain',enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string'&&v.length<=24000)): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim().slice(0,SCENE_FORMAT_LIMIT):'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',hudScene:raw.hudScene!==false,noteMemory:normalizeNoteMemory(raw.noteMemory),storyMemory:normalizeStoryMemory(raw.storyMemory),hudRelations:raw.hudRelations!==false,planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open',achievements:normalizeAchievements(raw.achievements)};}
+function normalize(raw){if(!readableState(raw))return defaultState();if(raw.version===STUDIO_VERSION)raw=fromStudio(raw);const {summaryProfileId,sideProfileId,relationshipScoreSeen,sharedFrom,...current}=raw;const speakerBookRef=typeof raw.speakerBookRef?.book==='string'?{book:raw.speakerBookRef.book}:null;return {...defaultState(),...current,look:LOOKS.includes(raw.look)?raw.look:'plain',enabled:raw.enabled===true,questAnchors:raw.questAnchors&&typeof raw.questAnchors==='object'&&!Array.isArray(raw.questAnchors)?raw.questAnchors:{},questArchive:raw.questArchive&&typeof raw.questArchive==='object'&&!Array.isArray(raw.questArchive)?raw.questArchive:{},openMain:raw.openMain!==false,questSection:['active','queued','archive'].includes(raw.questSection)?raw.questSection:(raw.openArchive?'archive':'active'),lastAuditReport:raw.lastAuditReport&&typeof raw.lastAuditReport==='object'?raw.lastAuditReport:null,version:VERSION,display:normalizeDisplay(raw.display),requestOverrides:mawsNormalizeRequestOverrides(raw.requestOverrides),promptOverrides:raw.promptOverrides&&typeof raw.promptOverrides==='object'&&!Array.isArray(raw.promptOverrides)?Object.fromEntries(Object.entries(raw.promptOverrides).filter(([k,v])=>typeof k==='string'&&typeof v==='string')): {},seen:raw.seen||{},offers:Array.isArray(raw.offers)?raw.offers:[],ledger:Array.isArray(raw.ledger)?raw.ledger:[],generated:raw.generated||{},suppressed:raw.suppressed||[],romanceChoices:raw.romanceChoices||[],packs:raw.packs||{},questBuddies:Array.isArray(raw.questBuddies)?raw.questBuddies:(raw.questBuddy&&raw.questBuddy!=='Все'?[raw.questBuddy]:[]),questOverrides:raw.questOverrides||{},detachedDefs:raw.detachedDefs||{},retiredIds:raw.retiredIds||[],theme:raw.theme||{},snapshot:raw.snapshot||null,profileHistory:raw.profileHistory||[],timeline:raw.timeline&&typeof raw.timeline==='object'&&!Array.isArray(raw.timeline)?raw.timeline:{},questSummaries:raw.questSummaries&&typeof raw.questSummaries==='object'?raw.questSummaries:{},questMemoryEnabled:raw.questMemoryEnabled===true,questMemoryBook:typeof raw.questMemoryBook==='string'?raw.questMemoryBook:'',questMemoryRefs:raw.questMemoryRefs&&typeof raw.questMemoryRefs==='object'?raw.questMemoryRefs:{},questDates:raw.questDates&&typeof raw.questDates==='object'&&!Array.isArray(raw.questDates)?raw.questDates:{},sceneAuto:raw.sceneAuto!==false,auditorProfileId:[raw.auditorProfileId,summaryProfileId,sideProfileId].find(x=>typeof x==='string'&&x.trim()&&!x.startsWith('@'))||'',romanceTracking:raw.romanceTracking!==false,socialInfluence:['soft','moderate','expressive'].includes(raw.socialInfluence)?raw.socialInfluence:'moderate',secretReveals:raw.secretReveals&&typeof raw.secretReveals==='object'?raw.secretReveals:{},questCalls:Number(raw.questCalls)||0,questProposalHistory:Array.isArray(raw.questProposalHistory)?raw.questProposalHistory:[],skippedAuthoredSides:Array.isArray(raw.skippedAuthoredSides)?raw.skippedAuthoredSides.filter(x=>typeof x==="string"):[],peopleSection:['main','npcs'].includes(raw.peopleSection)?raw.peopleSection:'main',avatarOverrides:raw.avatarOverrides&&typeof raw.avatarOverrides==='object'&&!Array.isArray(raw.avatarOverrides)?raw.avatarOverrides:{},avatarFrames:raw.avatarFrames&&typeof raw.avatarFrames==='object'&&!Array.isArray(raw.avatarFrames)?raw.avatarFrames:{},ownSettings:raw.ownSettings===true,episodeOffer:raw.episodeOffer!==false,episodeOpening:normalizeOpening(raw.episodeOpening),arcBookOn:raw.arcBookOn===true,arcBook:typeof raw.arcBook==='string'?raw.arcBook.trim():'',reading:normalizeReading(raw.reading),sceneFormat:typeof raw.sceneFormat==='string'?raw.sceneFormat.trim():'',sceneMarks:typeof raw.sceneMarks==='string'?raw.sceneMarks:'',hudScene:raw.hudScene!==false,noteMemory:normalizeNoteMemory(raw.noteMemory),storyMemory:normalizeStoryMemory(raw.storyMemory),hudRelations:raw.hudRelations!==false,planCheck:raw.planCheck!==false,loreWith:raw.loreWith===true,loreAuto:raw.loreAuto===true,loreDrafts:normalizeLoreDrafts(raw.loreDrafts),speech:normalizeSpeech(raw.speech,raw.speakerStyles),speakerStyles:normalizeSpeakerStyles(raw.speakerStyles),speakerIgnored:Array.isArray(raw.speakerIgnored)?raw.speakerIgnored.filter(x=>typeof x==='string').slice(-240):[],speakerBookRef,planSources:normalizePlanSources(raw.planSources),mysteries:normalizeMysteries(raw.mysteries),mysterySection:raw.mysterySection==='closed'?'closed':'open',achievements:normalizeAchievements(raw.achievements)};}
 // Limits of the avatar frame: the deepest zoom and the width of the stored picture in the frame.
 const AVATAR_MAX_ZOOM=5,AVATAR_WIDTH=172;
 // One set of settings for all chats. It lives in SillyTavern's own settings, not in a chat.
@@ -1831,10 +1887,9 @@ function stringField(value,label,max=240){if(typeof value!=='string'||!value.tri
 function copyPlain(o){return JSON.parse(JSON.stringify(o));}
 function assistantTurnsAfter(chat,anchorId,until){let n=0;for(let i=anchorId+1;i<=until&&i<chat.length;i++)if(asst(chat[i])&&!mawsHiddenDomPost(i))n++;return n;}
 function manualNpcPriority(person,chat,until){const from=person?.manualPriorityAt;if(!Number.isInteger(from))return false;return assistantTurnsAfter(chat,from,until)<3;}
-const MAX_RELATION_STATUS=64;
 function cleanRelationStatus(value,defaultValue='Знакомство'){
  const result=String(value??'').replace(/[\r\n\t]+/g,' ').replace(/\s+/g,' ').trim();
- return (result||defaultValue).slice(0,MAX_RELATION_STATUS);
+ return result||defaultValue;
 }
 const unacquaintedStatus=value=>/^(?:пока\s+)?(?:ещ[её]\s+)?не\s+знаком(?:ы|а)?[.!]?$/iu.test(String(value||'').trim());
 function relationshipLabel(person){
@@ -1846,7 +1901,7 @@ function relationshipLabel(person){
  return relationName(person.score);
 }
 function relationshipInput(status,placeholder='Например: дружеская настороженность'){
- return `<input name="relationshipStatus" type="text" maxlength="${MAX_RELATION_STATUS}" required placeholder="${esc(placeholder)}" value="${esc(String(status||'').trim().slice(0,MAX_RELATION_STATUS))}">`;
+ return `<input name="relationshipStatus" type="text" required placeholder="${esc(placeholder)}" value="${esc(String(status||'').trim())}">`;
 }
 function scoreInput(score){return `<input name="score" type="number" min="-100" max="100" step="1" value="${clamp(Math.round(Number(score)||0),-100,100)}" required>`;}
 function npcGenderOptions(current=''){return ['Не указан','Женский','Мужской','Другой'].map(g=>`<option value="${esc(g)}" ${g===(current||'Не указан')?'selected':''}>${esc(g)}</option>`).join('');}
@@ -1894,7 +1949,7 @@ function validateStoryPack(src,state){
    item.steps=[];item.stages=[];item.map=[];
   }else{
   if(!Array.isArray(q.steps)||!q.steps.length||q.steps.length>15)throw Error(qid+': нужно от 1 до 15 видимых шагов');
- item.steps=q.steps.map((x,i)=>stringField(x,qid+' шаг '+i,180));item.companions=Array.isArray(q.companions)?[...new Set(q.companions.map(String).filter(Boolean).slice(0,30))]:companionsOf(item);
+ item.steps=q.steps.map((x,i)=>stringField(x,qid+' шаг '+i,Infinity));item.companions=Array.isArray(q.companions)?[...new Set(q.companions.map(String).filter(Boolean).slice(0,30))]:companionsOf(item);
   if(!Array.isArray(q.stages)||!q.stages.length||q.stages.length>40)throw Error(qid+': нужно от 1 до 40 скрытых чекпоинтов');
   const stIds=new Set();item.stages=q.stages.map((st,i)=>{const sid=stringField(st?.id,'ID этапа',65);if(!/^[a-z][a-z0-9_]{1,64}$/.test(sid)||stIds.has(sid))throw Error(qid+': неверный или повторный ID этапа');stIds.add(sid);return {id:sid,title:stringField(st.title,'Название этапа',Infinity),prompt:stringField(st.prompt,'Мини-промпт',Infinity),complete_when:stringField(st.complete_when,'Условие закрытия',Infinity)};});
   if(!Array.isArray(q.map)||q.map.length!==item.steps.length||q.map.some((x,i)=>!Number.isInteger(x)||x<0||x>=item.stages.length||(i>0&&x<q.map[i-1])))throw Error(qid+': map должен связывать шаги с этапами по порядку');
@@ -1972,10 +2027,18 @@ function seedQ(defs){const out={};for(const [id,d] of Object.entries(defs)){cons
 function hasExplicitEnding(def){return def?.arcs?.some(a=>a.explicitEnding===true);}
 function progress(q){if(q.status==='completed'||q.awaitingArc)return 100;if(Array.isArray(q.arcs)&&q.arcs.length){const arcs=q.serial?q.arcs.slice(-1):q.arcs;const total=arcs.reduce((n,a)=>n+a.goals.length,0);const credited=arcs.reduce((n,a)=>n+a.goals.filter(g=>g.status==='done'&&(endingCounts(q,a)||!isEndingGoal(a,g))).length,0);return total?Math.min(99,Math.round(100*credited/total)):0;}if(!q.steps.length)return 0;return Math.min(99,Math.round(100*q.steps.filter(x=>x.done).length/q.steps.length));}
 // Legacy evidence markers remain readable for saved histories.
-const TAG=/⟦MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^⟧])+)|([A-Z_]+):([^⟧\r\n]{1,900}))⟧|\[MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^\]])+)|([A-Z_]+):([^\]\r\n]{1,900}))\]/g;
+// The contents may be of any length. Only a mark with another bracket inside is taken for a damaged one
+// when it is long: otherwise it would carry the story behind it away.
+const TAG=/⟦MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^⟧])+)|([A-Z_]+):([^⟦⟧\r\n]+|[^⟧\r\n]{1,900}))⟧|\[MAWS_(?:(RESULT):((?:(?!⟦MAWS_|\[MAWS_)[^\]])+)|([A-Z_]+):([^[\]\r\n]+|[^\]\r\n]{1,900}))\]/g;
 // A model sometimes closes a mark right after its name and writes the contents behind it, forgets to close
 // it or loses the colon. Such a mark must not stay in the post; what can still be read from it is used.
 const MARK_HEAD=/[⟦[]\/?MAWS_(?!INTERVAL\]|SHARED\])/g;
+// The bracket that closes the mark is the first one without a pair.
+function strayBracket(text){
+ let open=0;
+ for(let i=0;i<text.length;i++){if(text[i]==='[')open++;else if(text[i]===']'&&--open<0)return i;}
+ return -1;
+}
 const STORY_SIGNS=/\*\*|[«»“”"]|^[—–-]\s|\[[A-Z][A-Z0-9_]+\]/;
 function markTail(kind,line,before){
  // The contents of the next mark or line are somebody else's.
@@ -1995,12 +2058,12 @@ function brokenMarks(value){
  for(const head of heads){
   const at=head.index;
   if(at<done||whole.some(m=>at>=m.index&&at<m.index+m[0].length))continue;
-  const wide=text[at]==='⟦',m=(wide?/^⟦(\/?)MAWS_([A-Z_]*)([^⟦⟧\r\n]{0,900})(⟧?)/:/^\[(\/?)MAWS_([A-Z_]*)([^⟦⟧[\]\r\n]{0,900})(\]?)/).exec(text.slice(at,at+1000));
+  const wide=text[at]==='⟦',m=(wide?/^⟦(\/?)MAWS_([A-Z_]*)([^⟦⟧\r\n]*)(⟧?)/:/^\[(\/?)MAWS_([A-Z_]*)([^⟦⟧[\]\r\n]*)(\]?)/).exec(text.slice(at,at+8100));
   let end=at+m[0].length,rest=m[3];const kind=m[2].replace(/_+$/,'');
   // Closed on another line, by a wrong bracket or not at all: then only what looks like the contents goes.
-  const lines=wide&&!m[4]&&/^⟦\/?MAWS_[A-Z_]*((?:(?!\n[ \t\r]*\n)[^⟦⟧]){0,900})⟧/.exec(text.slice(at,at+1000));
+  const lines=wide&&!m[4]&&/^⟦\/?MAWS_[A-Z_]*((?:(?!\n[ \t\r]*\n)[^⟦⟧]){0,8000})⟧/.exec(text.slice(at,at+8100));
   if(lines){rest=lines[1];end=at+lines[0].length;}
-  else if(wide&&!m[4]&&rest.includes(']')){rest=rest.slice(0,rest.lastIndexOf(']'));end=at+m[0].length-m[3].length+rest.length+1;}
+  else if(wide&&!m[4]&&strayBracket(rest)>=0){rest=rest.slice(0,strayBracket(rest));end=at+m[0].length-m[3].length+rest.length+1;}
   else if(!m[4]&&!m[1]){
    const lead=/^[\s:|=—–-]*/.exec(rest)[0],body=rest.slice(lead.length),tail=rest.length<900?markTail(kind,body,''):'',id=/^[A-Z][A-Z0-9_]*(?::[\w:+-]*)?(?![\p{L}\d])/u.exec(body)?.[0]||'';
    rest=lead+(tail.length<id.length?id:tail);end=at+m[0].length-m[3].length+rest.length;
@@ -2015,7 +2078,7 @@ function brokenMarks(value){
     const tail=markTail(kind,after.split(/\r?\n/,1)[0],before);payload=tail.trim();end+=tail.length;
    }
   }
-  out.push({index:at,end,kind,payload:payload.slice(0,900)});done=end;
+  out.push({index:at,end,kind,payload});done=end;
  }
  return out;
 }
@@ -2104,7 +2167,7 @@ function thoughtParts(parts){
   else if(isKaomoji(last)){face=last;rest=parts.slice(0,-1);}
   else if(/^(?:каомодзи|kaomoji|нет|[—–-]*)$/i.test(first))rest=parts.slice(1);
  }
- return {face,text:clean(rest.join('|')).slice(0,230)};
+ return {face,text:clean(rest.join('|'))};
 }
 function parsedTags(text){const out=[];for(const m of mendMarks(text).matchAll(new RegExp(TAG.source,'g'))){const offset=m[1]?1:m[3]?3:m[5]?5:7,kind=m[offset],payload=m[offset+1],args=payload.split('|');if(kind==='AUDIT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):(\d+):(YES|NO|UNKNOWN)$/.exec(payload);if(a)out.push({kind:'audit',quest:a[1],stage:a[2],condition:+a[3],answer:a[4]});}
   if(kind==='RESULT'){const a=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*):([a-z][a-z0-9_]*):(YES|OBSOLETE)(?:\|([\s\S]+))?$/.exec(payload);if(a)out.push({kind:'goalProof',quest:a[1],stage:a[2]+'__'+a[3],answer:a[4],source:'narrator',evidence:a[5]?.trim()||''});}
@@ -2120,36 +2183,36 @@ else if(kind==='CP'){const a=payload.split(':');if(a.length===2)out.push({kind:'
 else if(kind==='RECON'){
  const z=payload.split('|'),match=/^([A-Z][A-Z0-9_]*):([a-z][a-z0-9_]*)$/.exec(z[0]||'');
  if(match&&['EQUIVALENT','OBSOLETE'].includes(z[1])&&String(z.slice(2).join('|')).trim().length>=12)
-  out.push({kind:'recon',quest:match[1],stage:match[2],mode:z[1],reason:z.slice(2).join('|').slice(0,180)});
+  out.push({kind:'recon',quest:match[1],stage:match[2],mode:z[1],reason:z.slice(2).join('|')});
 }
 else if(kind==='MEET')out.push({kind:'meet',person:payload.trim()});
 else if(kind==='REL'){const a=payload.split(':');if(a.length===2&&Number.isFinite(+a[1]))out.push({kind:'rel',person:a[0],delta:clamp(+a[1],-25,25)});}
 else if(kind==='ROM'){const a=payload.split(':');if(a.length===3&&Number.isFinite(+a[2]))out.push({kind:'rom',person:a[0],scale:a[1],delta:clamp(+a[2],-25,25)});}
-else if(kind==='ROMANCE_OFFER')out.push({kind:'romanceOffer',person:args[0],reason:args.slice(1).join('|').slice(0,200)});
+else if(kind==='ROMANCE_OFFER')out.push({kind:'romanceOffer',person:args[0],reason:args.slice(1).join('|')});
 else if(kind==='THOUGHT'&&args.length>=3){
  const person=String(args[0]||'').trim(),mode=String(args[1]||'').trim().toUpperCase();
  const found=thoughtParts(args.slice(2)),thought=found.text;
  if(/^[A-Z][A-Z0-9_]{1,39}$/.test(person)&&['SCENE','AWAY','QUEST'].includes(mode)&&thought.length>=12)
   out.push({kind:'characterThought',person,mode,text:thought,face:found.face});
 }
-else if(kind==='ROMANCE_THOUGHT')out.push({kind:'romanceThought',person:args[0],text:args.slice(1).join('|').slice(0,180)});
-else if(kind==='INIT'&&args.length>=3)out.push({kind:'initiative',person:args[0],name:args[1].slice(0,65),reason:args.slice(2).join('|').slice(0,100)});
-else if(kind==='GESTURE')out.push({kind:'gesture',person:args[0],name:args.slice(1).join('|').slice(0,80)});
+else if(kind==='ROMANCE_THOUGHT')out.push({kind:'romanceThought',person:args[0],text:args.slice(1).join('|')});
+else if(kind==='INIT'&&args.length>=3)out.push({kind:'initiative',person:args[0],name:args[1],reason:args.slice(2).join('|')});
+else if(kind==='GESTURE')out.push({kind:'gesture',person:args[0],name:args.slice(1).join('|')});
 
 
-else if(kind==='STAGE'&&args.length>=4)out.push({kind:'stageDef',quest:args[0],title:args[1].slice(0,80),prompt:args[2].slice(0,370),complete_when:args.slice(3).join('|').slice(0,200)});
-else if(kind==='REGEN'&&args.length>=3)out.push({kind:'regen',quest:args[0],stepId:args[1],text:args.slice(2).join('|').slice(0,180)});
-else if(kind==='GOAL'&&args.length>=2)out.push({kind:'goalDef',quest:args[0],text:args.slice(1).join('|').slice(0,150)});
-else if(kind==='END'&&args.length>=2)out.push({kind:'end',quest:args[0],status:args[1],summary:args.slice(2).join('|').slice(0,500)});
-else if(kind==='SUMMARY'&&args.length>=2)out.push({kind:'summary',quest:args[0],text:args.slice(1).join('|').slice(0,500)});
-else if(kind==='NPC'&&args.length>=4)out.push({kind:'npc',person:args[0].slice(0,40),name:args[1].slice(0,70),role:args[2],fixed:generatedNpcAppearance(args.slice(3).join('|'))});
-else if(kind==='ALIAS'&&args.length>=2)out.push({kind:'alias',person:args[0],name:args[1].slice(0,70),role:args[2]||''});
+else if(kind==='STAGE'&&args.length>=4)out.push({kind:'stageDef',quest:args[0],title:args[1],prompt:args[2],complete_when:args.slice(3).join('|')});
+else if(kind==='REGEN'&&args.length>=3)out.push({kind:'regen',quest:args[0],stepId:args[1],text:args.slice(2).join('|')});
+else if(kind==='GOAL'&&args.length>=2)out.push({kind:'goalDef',quest:args[0],text:args.slice(1).join('|')});
+else if(kind==='END'&&args.length>=2)out.push({kind:'end',quest:args[0],status:args[1],summary:args.slice(2).join('|')});
+else if(kind==='SUMMARY'&&args.length>=2)out.push({kind:'summary',quest:args[0],text:args.slice(1).join('|')});
+else if(kind==='NPC'&&args.length>=4)out.push({kind:'npc',person:args[0].slice(0,40),name:args[1],role:args[2],fixed:generatedNpcAppearance(args.slice(3).join('|'))});
+else if(kind==='ALIAS'&&args.length>=2)out.push({kind:'alias',person:args[0],name:args[1],role:args[2]||''});
 else if(kind==='MERGE'&&args.length>=2)out.push({kind:'merge',person:args[0],target:args[1]});
-else if(kind==='MEM')out.push({kind:'memory',text:payload.trim().slice(0,220)});
+else if(kind==='MEM')out.push({kind:'memory',text:payload.trim()});
 else if(kind==='ROMANCE_STOP')out.push({kind:'romanceStop',person:payload.trim()});
 else if(kind==='WORLD')out.push({kind:'world',tag:payload.trim()});
-else if(kind==='NEWS'&&args.length>=2)out.push({kind:'news',source:args[0].slice(0,85),text:args.slice(1).join('|').slice(0,210)});
-else if(kind==='TIME')out.push({kind:'timeDelta',value:payload.trim().slice(0,55)});
+else if(kind==='NEWS'&&args.length>=2)out.push({kind:'news',source:args[0],text:args.slice(1).join('|')});
+else if(kind==='TIME')out.push({kind:'timeDelta',value:payload.trim()});
 else if(kind==='SCENE')out.push({kind:'scene',parts:args});
 }return out;}
 // Named NPCs and leads may already participate in the story before the LLM emits bookkeeping tags.
@@ -2165,7 +2228,7 @@ function idForName(value,persons){
 }
 const ACTION_WORDS='переводит|поворачивает|смотрит|протягивает|обращается|говорит|отвечает|спрашивает|улыбается|замечает|ждет|ждёт|выходит|входит|подходит|произносит|перебивает|объясняет|усмехается|хмурится|представляется|двигается|откладывает|выдает|выдаёт|берет|берёт|окликает|договаривает|наклоняется|кладет|кладёт|зовет|зовёт|протягивает|разворачивается|указывает|садится|стоит|машет|поднимает|кивает|открывает|просит|встречает|ведет|ведёт|направляется';
 function explicitNamedParticipants(text,persons={}){
- const body=String(text||'').replace(/⟦MAWS_[^⟧\\n]*⟧/g,'').slice(0,14000), found=[];
+ const body=String(text||'').replace(/⟦MAWS_[^⟧\\n]*⟧/g,''), found=[];
  for(const [id,p] of Object.entries(persons)){
   const aliases=[p?.name,String(p?.name||'').split(/\s+/)[0]].filter(x=>String(x||'').length>1);
   const hits=aliases.some(name=>{
@@ -2204,7 +2267,7 @@ function withHiddenFacts(arcs,def){
 // differently, the arc steps aside and another one can be written for the new outcome.
 const MAX_SERIAL_ARCS=40;
 function arcChainFields(arc){
- return {...(/^[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$/.test(arc?.after||'')?{after:arc.after}:{}),...(arc?.final===true?{final:true}:{}),...(Number.isInteger(arc?.since)?{since:arc.since}:{}),...(typeof arc?.short==='string'&&arc.short.trim()?{short:arc.short.trim().slice(0,3000)}:{})};
+ return {...(/^[a-z][a-z0-9_]*__[a-z][a-z0-9_]*$/.test(arc?.after||'')?{after:arc.after}:{}),...(arc?.final===true?{final:true}:{}),...(Number.isInteger(arc?.since)?{since:arc.since}:{}),...(typeof arc?.short==='string'&&arc.short.trim()?{short:arc.short.trim()}:{})};
 }
 function nextSerialArc(spec,arc,goals){
  const reached=new Set(goals.filter(g=>g.status==='done').map(g=>arc.id+'__'+g.id));
@@ -2509,9 +2572,9 @@ function roleplayName(value){
 }
 function chatIdentity(c){
  const card=!c.groupId?c.characters?.[c.characterId]:null;
- const name=c.groupId?'':roleplayName(card?.name||c.name2).slice(0,85);
+ const name=c.groupId?'':roleplayName(card?.name||c.name2);
  const character=/^(?:нарратор|narrator)$/iu.test(name)?'':name;
- return {character,player:String(c.name1||'').trim().slice(0,85)};
+ return {character,player:String(c.name1||'').trim()};
 }
 function characterKey(name){return String(name||'').normalize('NFKC').trim().replace(/\s+/g,' ').toLocaleLowerCase('ru');}
 function unnamedCharacter(name){
@@ -2727,9 +2790,9 @@ function project(chat,raw,until){
   else if(ev.kind==='meet'&&p&&!p.hidden){if(!p.met&&/^(?:Знакомство ещё впереди|Пока не знакомы)\.?$/iu.test(String(p.note||'')))p.note='Уже встречались.';if(unacquaintedStatus(p.relationshipStatus)&&!guarded(ev.person,'relationshipStatus',aid))delete p.relationshipStatus;p.met=true;}
   else if(ev.kind==='npcDismiss'){dismissedCast.add(ev.key);pendingCast.delete(ev.key);}
   else if(ev.kind==='npcManualCreate'){
-   const value=ev.value||{},name=String(value.name||'').trim().slice(0,85);
+   const value=ev.value||{},name=String(value.name||'').trim();
    if(!name||obj[ev.person]||Object.values(obj).some(x=>x.name?.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru')))continue;
-   const npc={id:ev.person,name,short:String(value.short||'Персонаж истории').slice(0,120),gender:String(value.gender||'Не указан').slice(0,25),fixed:cleanNpcAppearance(value.fixed),note:String(value.note||'').slice(0,240),role:['Протагонист','NPC','Антагонист'].includes(value.role)?value.role:'NPC',score:clamp(Number(value.score)||0,-100,100),relationshipStatus:cleanRelationStatus(value.relationshipStatus),met:true,hidden:false,tags:[],manuallyCreated:true,manualPriorityAt:aid};
+   const npc={id:ev.person,name,short:String(value.short||'Персонаж истории'),gender:String(value.gender||'Не указан'),fixed:cleanNpcAppearance(value.fixed),note:String(value.note||''),role:['Протагонист','NPC','Антагонист'].includes(value.role)?value.role:'NPC',score:clamp(Number(value.score)||0,-100,100),relationshipStatus:cleanRelationStatus(value.relationshipStatus),met:true,hidden:false,tags:[],manuallyCreated:true,manualPriorityAt:aid};
    if(value.sourceName)npc.sourceName=value.sourceName;
    (value.asMain?people:npcs).push(npc);obj[ev.person]=npc;
    if(ev.candidateKey)pendingCast.delete(ev.candidateKey);
@@ -2771,13 +2834,13 @@ function project(chat,raw,until){
   else if(ev.kind==='memory'){if(ev.text&&!view.memories.some(x=>x.text===ev.text))view.memories.push({id:'m'+hash(aid+ev.text),text:ev.text,pinned:false,at:aid});}
   else if(ev.kind==='investigation')recordInvestigation(view.world,ev.entry,aid);
   else if(ev.kind==='news')view.news.push({...ev,at:aid});
-  else if(ev.kind==='scene'){const [time,place,summary,present]=ev.parts; if(time)view.scene.time=time.slice(0,70);if(place)view.scene.place=place.slice(0,100);if(summary)view.scene.summary=summary.slice(0,200);if(present)view.scene.present=present.split(',').slice(0,9).map(x=>x.trim());}
+  else if(ev.kind==='scene'){const [time,place,summary,present]=ev.parts; if(time)view.scene.time=time;if(place)view.scene.place=place;if(summary)view.scene.summary=summary;if(present)view.scene.present=present.split(',').slice(0,9).map(x=>x.trim());}
   else if(ev.kind==='focus'&&['active','paused'].includes(quests[ev.quest]?.status)){activateQuest(view,ev.quest);}
   else if(ev.kind==='pause'&&quests[ev.quest]?.status==='active'){quests[ev.quest].status='paused';view.focus=null;view.pausedFocus=true;}
   else if(ev.kind==='stepCheck'){
    const q=quests[ev.quest],st=q?.steps.find(x=>x.id===ev.stepId);if(st){const before=progress(q);st.done=!!ev.checked;st.visible=true;st.manual=true;noteQuestChange(view,ev.quest,before,progress(q),aid,until);}
   }
-  else if(ev.kind==='stepEdit'){const st=quests[ev.quest]?.steps.find(x=>x.id===ev.stepId);if(st){st.text=String(ev.text||st.text).slice(0,180);st.manual=true;}}
+  else if(ev.kind==='stepEdit'){const st=quests[ev.quest]?.steps.find(x=>x.id===ev.stepId);if(st){st.text=String(ev.text||st.text);st.manual=true;}}
   else if(ev.kind==='stepDelete'){const st=quests[ev.quest]?.steps.find(x=>x.id===ev.stepId);if(st){st.manual=false;st.done=false;st.visible=true;st.pendingRegen=true;}}
   else if(ev.kind==='regen'){const st=quests[ev.quest]?.steps.find(x=>x.id===ev.stepId);if(st&&st.pendingRegen){st.text=ev.text;st.original=ev.text;st.pendingRegen=false;st.done=false;st.manual=false;}}
   else if(ev.kind==='mainEdit'&&p){
@@ -2792,7 +2855,7 @@ function project(chat,raw,until){
    if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);noteChange(view,ev.person,before,p.score,aid,until);}
   }else if(typeof ev.fixed==='string'){p.fixed=cleanNpcAppearance(ev.fixed);manualFields.set(ev.person+':fixed',aid);}
  }
-  else if(ev.kind==='npcEdit'&&p){const val=ev.value||{},before=p.score,keys=[];for(const k of ['name','short','gender','fixed','note'])if(val[k]!==undefined){p[k]=String(val[k]).slice(0,k==='fixed'?NPC_APPEARANCE_LIMIT:k==='note'?240:k==='short'?120:180);keys.push(k);}if(['Протагонист','NPC','Антагонист'].includes(val.role)){p.role=val.role;keys.push('role');}if(Number.isFinite(p.hudScore)||p.hudStatus!==undefined)keys.push(...editOverHud(p,val,aid));else{editBeforeHud(p,val);if(Number.isFinite(val.score)){p.score=clamp(val.score,-100,100);keys.push('score');}if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}}if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);}noteChange(view,ev.person,before,p.score,aid,until);}
+  else if(ev.kind==='npcEdit'&&p){const val=ev.value||{},before=p.score,keys=[];for(const k of ['name','short','gender','fixed','note'])if(val[k]!==undefined){p[k]=String(val[k]);keys.push(k);}if(['Протагонист','NPC','Антагонист'].includes(val.role)){p.role=val.role;keys.push('role');}if(Number.isFinite(p.hudScore)||p.hudStatus!==undefined)keys.push(...editOverHud(p,val,aid));else{editBeforeHud(p,val);if(Number.isFinite(val.score)){p.score=clamp(val.score,-100,100);keys.push('score');}if(typeof val.relationshipStatus==='string'&&val.relationshipStatus.trim()){p.relationshipStatus=cleanRelationStatus(val.relationshipStatus);keys.push('relationshipStatus');}}if(keys.length){p.manualPriorityAt=aid;guardFields(ev.person,aid,keys);}noteChange(view,ev.person,before,p.score,aid,until);}
   else if(ev.kind==='npcHide'&&p){p.hidden=true;manualRemoved.add(ev.person);}
   else if(ev.kind==='npcRestore'&&p){p.hidden=false;manualRemoved.delete(ev.person);}
   else if(ev.kind==='directStart'&&quests[ev.quest]?.status==='locked'){
@@ -2868,14 +2931,14 @@ function socialActingCast(v){
  return [...scene.slice(0,5).map(p=>({person:p,offscreen:false})),...offscreen.map(p=>({person:p,offscreen:true}))];
 }
 function socialBehaviorLine(p,mode='moderate',offscreen=false){
- const status=relationshipLabel(p).replace(/\s+/g,' ').trim().slice(0,64);
+ const status=relationshipLabel(p).replace(/\s+/g,' ').trim();
  const score=Math.max(-100,Math.min(100,Number(p.score)||0));
  const scoreText=score>0?'+'+score:String(score);
  const statusTraits=socialStatusStyle(status),scoreTraits=socialIntensity(score);
  const count=mode==='soft'?2:mode==='expressive'?4:3;
  const traits=[statusTraits[0],scoreTraits[0],statusTraits[1],scoreTraits[1]].slice(0,count);
  const suffix=offscreen?' (offscreen story)':'';
- return 'As things stand now, «'+String(p.name).slice(0,70)+'» tends towards '+traits.join(', ')+'; score with {{user}}: '+scoreText+', «'+status+'»'+suffix+'.';
+ return 'As things stand now, «'+String(p.name)+'» tends towards '+traits.join(', ')+'; score with {{user}}: '+scoreText+', «'+status+'»'+suffix+'.';
 }
 const PROMPT_FIELDS=Object.freeze({
  'scene.core':{group:'Сцена',label:'Ведение сцены',help:'Добавляется к каждому ответу ролевой. Задаёт границы управления персонажем игрока и самостоятельность NPC.',value:'MAWS / SCENE DIRECTION. The player alone decides the actions, speech, thoughts, feelings and choices of {{user}}. NPCs act on their own motives: they speak up first, share what matters and take concrete steps. Respect a refusal instead of repeating the invitation without a new reason. Advance only the active quest.'},
@@ -2921,7 +2984,6 @@ function mergePromptOverrides(saved,entries){
  for(const [id,raw] of Object.entries(entries)){
   if(!Object.hasOwn(PROMPT_FIELDS,id))continue;
   const value=String(raw??'').replace(/\r\n/g,'\n');
-  if(value.length>24000)throw Error('Промпт «'+PROMPT_FIELDS[id].label+'» длиннее 24 000 символов. Сократи его и сохрани ещё раз.');
   if(value===PROMPT_FIELDS[id].value)delete next[id];else next[id]=value;
  }
  return next;
@@ -3074,9 +3136,9 @@ function currentFocusPrompt(v,chat=[],speakers=v,opening=null){
   tracks(v,'thoughts')?promptValue(v,'scene.thoughts'):'',
  ];
  const manual=npcs?v.npcs.filter(p=>p.met&&!p.hidden).slice(-12):[];
- if(manual.length)lines.push('Known NPCs: '+manual.map(p=>p.id+'='+p.name+' ('+p.role+', '+(p.short||'').slice(0,55)+(String(p.fixed||'').trim()?', appearance: '+String(p.fixed).replace(/\s+/g,' ').trim().slice(0,NPC_APPEARANCE_LIMIT):'')+')').join('; ')+'.');
+ if(manual.length)lines.push('Known NPCs: '+manual.map(p=>p.id+'='+p.name+' ('+p.role+', '+(p.short||'')+(String(p.fixed||'').trim()?', appearance: '+String(p.fixed).replace(/\s+/g,' ').trim():'')+')').join('; ')+'.');
  const protectedCast=[...(npcs?v.npcs:[]),...(relations?v.people:[])].filter(p=>p.met&&!p.hidden&&manualNpcPriority(p,chat,v.at)).slice(0,8);
- if(protectedCast.length)lines.push('SET BY THE PLAYER — starting data for two replies: '+protectedCast.map(p=>p.id+'='+p.name+', '+(relations?p.score+', «'+relationshipLabel(p)+'», ':'')+(p.short||'').slice(0,60)).join('; ')+'.');
+ if(protectedCast.length)lines.push('SET BY THE PLAYER — starting data for two replies: '+protectedCast.map(p=>p.id+'='+p.name+', '+(relations?p.score+', «'+relationshipLabel(p)+'», ':'')+(p.short||'')).join('; ')+'.');
  const social=socialBehaviorPrompt(v);if(social)lines.push(social);
  const cast=v.people.filter(p=>p.met&&!p.hidden);
  lines.push((tracks(v,'thoughts')?'Main characters for thoughts: ':'Main characters: ')+cast.map(p=>p.id+'='+p.name).join('; ')+'.'+(tracks(v,'attendance')?' In the scene: '+v.scene.present.join(', ')+'.':''));
@@ -3210,12 +3272,12 @@ function openNpcCandidate(key){
  const root=openWorkflow('Новый персонаж',`
   <p>Проверь данные, выбери тип и подтверди добавление в список персонажей.</p>
   <form data-candidate-form>
-   <label>Имя<input name="name" required maxlength="85" value="${esc(candidate.name)}"></label>
+   <label>Имя<input name="name" required value="${esc(candidate.name)}"></label>
    <label>Тип<select name="type"><option value="npc">NPC</option><option value="main">Главный персонаж</option></select></label>
-   <label>Роль в истории<input name="short" maxlength="120" value="${esc(candidate.short)}"></label>
-   <label>Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes">${esc(candidate.fixed)}</textarea><small>Проверь предложенные теги перед добавлением.</small></label>
+   <label>Роль в истории<input name="short" value="${esc(candidate.short)}"></label>
+   <label>Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" placeholder="boy, short hair, black hair, brown eyes">${esc(candidate.fixed)}</textarea><small>Проверь предложенные теги перед добавлением.</small></label>
    <label>Пол<select name="gender">${npcGenderOptions(candidate.gender)}</select></label>
-   <label>Заметка<textarea name="note" rows="2" maxlength="240"></textarea></label>
+   <label>Заметка<textarea name="note" rows="2"></textarea></label>
    ${shows('relations')?`<label>Начальные баллы отношений${scoreInput(0)}</label>
    <label>Начальный статус${relationshipInput('Знакомство')}</label>`:relationFields(0,'Знакомство')}
    <p data-candidate-status role="status"></p>
@@ -3269,7 +3331,6 @@ async function activeLorebooks(c){
  return [...new Set([...await chatLorebooks(c),...(Array.isArray(common)?common:[]),c.powerUserSettings?.persona_description_lorebook].filter(x=>typeof x==='string'&&x.trim()))];
 }
 // ── Which entries of a large lorebook matter now ──
-const TOPIC_ROOM=16000;
 const WORD_ENDINGS=/^(.{2,}?)(?:иями|ями|ами|ией|иям|ием|иях|ого|его|ому|ему|ыми|ими|ах|ях|ам|ям|ом|ем|ём|ов|ев|ёв|ей|ой|ый|ий|ая|яя|ое|ее|ые|ие|ую|юю|ых|их|ым|им|ть|[аеёиоуыэюяьй]|'s|ing|ed|es|s)$/;
 // «Маяк», «маяком» and «маяка» are one word; so are «harbor» and «harbors».
 function topicWords(text){
@@ -3301,13 +3362,23 @@ function rankedEntries(entries,focus){
  return rows.filter(x=>x.score>0).sort((a,b)=>b.score-a.score||b.at-a.at);
 }
 // The closest entries that fit into the room, in the order of the book. Entries without a common word are left out.
-function topicalEntries(entries,focus,room=TOPIC_ROOM){
- const size=e=>String(e.name||'').length+e.content.length+8;
+// A long text in parts that end with a paragraph, a sentence or at least a word. Together they are the whole text.
+function textPieces(text,size){
+ const out=[];let rest=text;
+ while(rest.length>size){
+  const part=rest.slice(0,size),after=x=>{const at=part.lastIndexOf(x);return at<0?0:at+x.length;},enough=x=>x>size/2;
+  const end=[after('\n'),Math.max(...['. ','! ','? ','… '].map(after)),after(' ')].find(enough)||size+(/[\udc00-\udfff]/.test(rest[size]||'')?1:0);
+  out.push(rest.slice(0,end));rest=rest.slice(end);
+ }
+ return rest?[...out,rest]:out;
+}
+function topicalEntries(entries,focus,room=READING_ROOMS.lore){
+ const size=e=>textTokens(e.name)+textTokens(e.content)+4;
  const order=rankedEntries(entries,focus),taken=[];let used=0;
  // The closest entry is always taken: a longer one is cut, with a part of the room left for the others.
  const long=order.length&&size(order[0].e)>room?order.shift():null;if(long)used=Math.ceil(room*.6);
  for(const row of order)if(used+size(row.e)<=room){taken.push(row);used+=size(row.e);}
- if(long)taken.push({...long,e:{...long.e,content:long.e.content.slice(0,Math.max(200,room-used+Math.ceil(room*.6)-size({...long.e,content:''})))}});
+ if(long)taken.push({...long,e:{...long.e,content:textPieces(long.e.content,tokenChars(long.e.content,Math.max(1,room-used+Math.ceil(room*.6)-size({...long.e,content:''}))))[0]?.trimEnd()||''}});
  return taken.sort((a,b)=>a.at-b.at).map(x=>x.e);
 }
 const memoryText=list=>list.map(e=>'### '+e.name+'\n'+e.content).join('\n\n');
@@ -3401,23 +3472,16 @@ function investigationPrompt(v,chat){
 const MYSTERY_ID=/^MYS_[0-9A-Z]{1,40}$/,MYSTERY_REVEAL='reveal';
 const MAX_MYSTERIES=40,MAX_MYSTERY_STEPS=16,MYSTERY_PLAN_STEPS=12,MAX_MYSTERY_CLUES=6,MAX_MYSTERY_NOTES=200,MYSTERIES_IN_FULL=3;
 const MYSTERY_STATUSES=['active','paused','solved','dropped'];
-// The limits only keep a broken reply from filling the chat file: a real text is never near them.
-const MYSTERY_LIMITS={title:160,hook:2000,truth:12000,avoid:4000,step:240,question:800,reveal:5000,when:3000,clue:400,hint:1000,how:3000,note:3000};
-function mysteryText(value,limit=240){
- const text=typeof value==='string'||typeof value==='number'?String(value).replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim():'';
- if(text.length<=limit)return text;
- // Never in the middle of a word. The start stays verbatim: quotes are looked up in the chat.
- const cut=text.slice(0,limit),space=text[limit]===' '?limit:cut.lastIndexOf(' ');
- return cut.slice(0,space>limit/2?space:limit).trimEnd();
-}
+const firstSentence=text=>/^.*?[.!?…]+(?=\s)/.exec(text)?.[0]||text;
+function mysteryText(value){return typeof value==='string'||typeof value==='number'?String(value).replace(/[⟦⟧]/g,'').replace(/\s+/g,' ').trim():'';}
 function mysteryTopics(value){
  const seen=new Set(),list=Array.isArray(value)?value:typeof value==='string'?value.split(/[,;\n]/):[];
- return list.map(x=>mysteryText(x,90)).filter(x=>{const key=investigationKey(x);return key&&!seen.has(key)&&seen.add(key);}).slice(0,8);
+ return list.map(x=>mysteryText(x)).filter(x=>{const key=investigationKey(x);return key&&!seen.has(key)&&seen.add(key);}).slice(0,8);
 }
 // Marks in the chat refer to these IDs, so a number is never given twice within a mystery.
 function normalizeMystery(raw,id){
  if(!raw||typeof raw!=='object'||Array.isArray(raw)||!MYSTERY_ID.test(id))return null;
- const L=MYSTERY_LIMITS,title=mysteryText(raw.title,L.title);if(!title)return null;
+ const title=mysteryText(raw.title);if(!title)return null;
  const source=(Array.isArray(raw.steps)?raw.steps:[]).filter(x=>x&&typeof x==='object').slice(0,MAX_MYSTERY_STEPS);
  const clues=source.map(step=>(Array.isArray(step.clues)?step.clues:[]).filter(x=>x&&typeof x==='object').slice(0,MAX_MYSTERY_CLUES));
  const number=(x,prefix)=>typeof x?.id==='string'&&x.id[0]===prefix&&/^[1-9][0-9]{0,4}$/.test(x.id.slice(1))?Number(x.id.slice(1)):0;
@@ -3426,20 +3490,20 @@ function normalizeMystery(raw,id){
  for(const clue of clues.flat())seq=Math.max(seq,number(clue,'c'));
  const taken=new Set(),idOf=(x,prefix)=>{const n=number(x,prefix);if(n&&!taken.has(prefix+n)){taken.add(prefix+n);return prefix+n;}return prefix+(++seq);};
  const steps=source.map((step,i)=>{
-  const name=mysteryText(step.title,L.step),reveal=mysteryText(step.reveal,L.reveal)||name;
+  const name=mysteryText(step.title),reveal=mysteryText(step.reveal)||name;
   if(!reveal)return null;
   const sid=idOf(step,'b');
-  return {id:sid,title:name||mysteryText(reveal,120),question:mysteryText(step.question,L.question),reveal,
-   complete_when:mysteryText(step.complete_when,L.when)||reveal,
+  return {id:sid,title:name||firstSentence(reveal),question:mysteryText(step.question),reveal,
+   complete_when:mysteryText(step.complete_when)||reveal,
    clues:clues[i].map(clue=>{
-    const what=mysteryText(clue.title,L.clue)||mysteryText(clue.complete_when,L.clue);
-    return what?{id:idOf(clue,'c'),title:what,playerHint:mysteryText(clue.playerHint,L.hint),directorPrompt:mysteryText(clue.directorPrompt,L.how),complete_when:mysteryText(clue.complete_when,L.when)||what}:null;
+    const what=mysteryText(clue.title)||mysteryText(clue.complete_when);
+    return what?{id:idOf(clue,'c'),title:what,playerHint:mysteryText(clue.playerHint),directorPrompt:mysteryText(clue.directorPrompt),complete_when:mysteryText(clue.complete_when)||what}:null;
    }).filter(Boolean),
    ...(step.final===true?{final:true}:{})};
  }).filter(Boolean);
  steps.forEach((step,i)=>{if(i<steps.length-1)delete step.final;});
- return {id,title,hook:mysteryText(raw.hook,L.hook),truth:mysteryText(raw.truth,L.truth),avoid:mysteryText(raw.avoid,L.avoid),topics:mysteryTopics(raw.topics),
-  steps,seq,since:Number.isInteger(raw.since)?raw.since:-1,createdAt:mysteryText(raw.createdAt,40),...(raw.shown===true?{shown:true}:{})};
+ return {id,title,hook:mysteryText(raw.hook),truth:mysteryText(raw.truth),avoid:mysteryText(raw.avoid),topics:mysteryTopics(raw.topics),
+  steps,seq,since:Number.isInteger(raw.since)?raw.since:-1,createdAt:mysteryText(raw.createdAt),...(raw.shown===true?{shown:true}:{})};
 }
 function normalizeMysteries(raw){
  if(!raw||typeof raw!=='object'||Array.isArray(raw))return {};
@@ -3449,20 +3513,20 @@ function normalizeMysteries(raw){
 function mysteryStateFrom(raw){
  const state={status:MYSTERY_STATUSES.includes(raw?.status)?raw.status:'active',marks:{},notes:[],hidden:[],touched:-1,solvedAt:null};
  for(const [key,mark] of Object.entries(raw?.marks&&typeof raw.marks==='object'?raw.marks:{}).slice(0,200))
-  if(/^[bc][1-9][0-9]{0,4}$/.test(key)&&mark&&typeof mark==='object')state.marks[key]={state:mark.state==='obsolete'?'obsolete':'done',at:-1,quote:mysteryText(mark.quote,300),by:mark.by==='player'?'player':'story'};
+  if(/^[bc][1-9][0-9]{0,4}$/.test(key)&&mark&&typeof mark==='object')state.marks[key]={state:mark.state==='obsolete'?'obsolete':'done',at:-1,quote:mysteryText(mark.quote),by:mark.by==='player'?'player':'story'};
  for(const note of (Array.isArray(raw?.notes)?raw.notes:[]).slice(-MAX_MYSTERY_NOTES))addMysteryNote(state,{...note,at:-1});
  if(Array.isArray(raw?.hidden))state.hidden=raw.hidden.filter(x=>typeof x==='string').slice(-80);
  return state;
 }
 // The ID is taken from the first 400 characters, as before: notes the player has hidden stay hidden.
-const mysteryNoteId=entry=>'n'+hash(entry.type+'|'+investigationKey(mysteryText(entry.text,Infinity).slice(0,400)));
+const mysteryNoteId=entry=>'n'+hash(entry.type+'|'+investigationKey(mysteryText(entry.text).slice(0,400)));
 function addMysteryNote(state,entry){
- const text=mysteryText(entry?.text,MYSTERY_LIMITS.note);
+ const text=mysteryText(entry?.text);
  if(!text||!Object.hasOwn(INVESTIGATION_TYPES,entry.type))return;
  const id=mysteryNoteId(entry);
  if(state.hidden.includes(id)||state.notes.some(x=>x.id===id))return;
- state.notes.push({id,type:entry.type,text,quote:mysteryText(entry.quote,300),
-  knownBy:(Array.isArray(entry.knownBy)?entry.knownBy:[]).map(x=>mysteryText(x,80)).filter(Boolean).slice(0,8),at:Number.isInteger(entry.at)?entry.at:-1,by:entry.by==='player'?'player':'story'});
+ state.notes.push({id,type:entry.type,text,quote:mysteryText(entry.quote),
+  knownBy:(Array.isArray(entry.knownBy)?entry.knownBy:[]).map(x=>mysteryText(x)).filter(Boolean).slice(0,8),at:Number.isInteger(entry.at)?entry.at:-1,by:entry.by==='player'?'player':'story'});
  if(state.notes.length>MAX_MYSTERY_NOTES)state.notes.shift();
  state.touched=Math.max(state.touched,Number.isInteger(entry.at)?entry.at:-1);
 }
@@ -3507,7 +3571,7 @@ function projectMysteries(view,s,events,imported,chat,until){
    if(index<0||index>(ev.kind==='goalProof'?reached.get(id).index:now))continue;
    if(ev.kind==='goalProof'&&(mysteryText(ev.evidence).length<8||!postText(at).includes(ev.evidence)))continue;
    const key=item===MYSTERY_REVEAL?stepId:def.steps[index].clues.find(x=>x.id===item)?.id;
-   if(key)mark(id,key,{state:ev.answer==='OBSOLETE'?'obsolete':'done',at,quote:mysteryText(ev.evidence,300),by:'story'});
+   if(key)mark(id,key,{state:ev.answer==='OBSOLETE'?'obsolete':'done',at,quote:mysteryText(ev.evidence),by:'story'});
   }else if(ev.kind==='mysteryMark'){
    if(ev.state==='open'){delete state.marks[ev.key];settleMystery(def,state);}
    else mark(id,ev.key,{state:'done',at,quote:'',by:'player'});
@@ -3556,18 +3620,16 @@ function notesForModel(id,state,set,focus,matches=noteMatches){
  return [...older.filter(x=>chosen.includes(x)),...recent];
 }
 function noteFocus(v,chat=[]){
- const focus=planFocus(v,chat.slice(-4).map(m=>({text:dropMarks(mawsRpText(m?.mes)).slice(-4000)})));
+ const focus=planFocus(v,chat.slice(-4).map(m=>({text:dropMarks(mawsRpText(m?.mes))})));
  for(const word of focus.keys())if(word.length<3)focus.delete(word);
  return focus;
 }
 // Finished stories go to the model the same way: the latest ones always, the older ones when the scene is about them.
-const FINISHED_STORY=['completed','failed','discontinued'],PAST_STORIES='@stories',STORY_OUTCOME_ROOM=600;
+const FINISHED_STORY=['completed','failed','discontinued'],PAST_STORIES='@stories';
 function storyOutcome(text){
  const whole=String(text||'').replace(/\s+/g,' ').trim();
  if(/^История завершена\. Подробности определяются/.test(whole))return '';
- if(whole.length<=STORY_OUTCOME_ROOM)return whole;
- const cut=whole.slice(0,STORY_OUTCOME_ROOM),end=Math.max(...['. ','! ','? ','… '].map(x=>cut.lastIndexOf(x)));
- return end>STORY_OUTCOME_ROOM/2?cut.slice(0,end+1):cut.replace(/\s+\S*$/,'')+'…';
+ return whole;
 }
 function pastStories(v){
  const at=new Map((v.completions||[]).map(x=>[x.id,x.at]));
@@ -3603,8 +3665,7 @@ function mysteryContext(v){
 }
 // The whole plan, for the model only.
 function mysteryBrief(def,state,v,focus){
- const step=mysteryStep(def,state),ahead=def.steps.filter(x=>x!==step&&!state.marks[x.id]),room=Math.min(400,Math.floor(2400/Math.max(1,ahead.length)));
- const later=ahead.map(x=>x.reveal.length>room?mysteryText(x.reveal,room)+'…':x.reveal);
+ const step=mysteryStep(def,state),ahead=def.steps.filter(x=>x!==step&&!state.marks[x.id]),later=ahead.map(x=>x.reveal);
  return {title:def.title,question:def.hook,...(def.truth?{truth:def.truth}:{}),...(def.avoid?{avoid:def.avoid}:{}),known:mysteryFacts(def,state,v,focus),
   ...(step?{breakthrough:{reveal:step.reveal,when:step.complete_when,...(step.final?{final:true}:{})},
    clues:step.clues.filter(x=>!state.marks[x.id]).map(x=>({what:x.title,...(x.directorPrompt?{how:x.directorPrompt}:{})}))}:{}),
@@ -3634,7 +3695,7 @@ function mysteryReceipts(items,evidence,checks){
   const check=open.get(String(item?.id||'').trim()),quote=typeof item?.quote==='string'?mawsAuditClean(item.quote):'';
   if(!check||quote.length<12||!exact.includes(quote))continue;
   open.delete(check.quest+':'+check.arc+':'+check.goal);
-  receipts.push({kind:'mysteryProof',mystery:check.quest,stage:check.arc+'__'+check.goal,answer:'YES',evidence:mysteryText(item.quote,300)});
+  receipts.push({kind:'mysteryProof',mystery:check.quest,stage:check.arc+'__'+check.goal,answer:'YES',evidence:mysteryText(item.quote)});
  }
  return receipts;
 }
@@ -3758,7 +3819,7 @@ function arcJournal(q,quotes=new Map()){
  });
 }
 function arcQuotes(chat,ledger,qid){
- const quotes=new Map(),take=e=>{if(e.kind==='goalProof'&&e.quest===qid&&e.answer==='YES'&&e.evidence)quotes.set(e.stage,String(e.evidence).slice(0,300));};
+ const quotes=new Map(),take=e=>{if(e.kind==='goalProof'&&e.quest===qid&&e.answer==='YES'&&e.evidence)quotes.set(e.stage,String(e.evidence));};
  for(const m of chat||[])if(asst(m)&&String(m.mes||'').includes('MAWS_RESULT'))for(const e of parsedTags(m.mes))take(e);
  for(const e of ledger||[])take(e);
  return quotes;
@@ -3894,7 +3955,7 @@ function readPlanCheck(raw){
  const data=jsonObjectFromModel(raw),answer=data?.matches??data?.match??data?.ok;
  const said=typeof answer==='boolean'?answer:/^(?:true|yes|да)$/i.test(String(answer??'').trim())?true:/^(?:false|no|нет)$/i.test(String(answer??'').trim())?false:null;
  if(said===null)throw Error('ответ без оценки');
- return {matches:said,reason:planningText(data.reason,data.why).slice(0,600)};
+ return {matches:said,reason:planningText(data.reason,data.why)};
 }
 // One short check, at most one rewrite. The plan is never thrown away: the player decides.
 async function keepToWish(first,{check,remake,pending,say=()=>{},failed=()=>{}}){
@@ -3916,7 +3977,7 @@ async function keepToWish(first,{check,remake,pending,say=()=>{},failed=()=>{}})
 // ── Lorebook entries drafted together with an arc ──
 const LORE_EXAMPLE={name:'Short title',keys:['word or phrase that mentions it'],content:'Plain facts for the narrator',after_goal:0};
 const LORE_RULE='Also return lore: entries for the lorebook that this arc needs, such as new places, people, objects, rules and hidden facts which neither the lorebook nor the story memory has yet. Return as many as the arc needs, or an empty list. keys: how the posts will mention it, in the language of the roleplay. content: facts for the narrator in a few sentences, without retelling the goals and without deciding for {{user}}. after_goal: 0 when it is known from the beginning of the arc, otherwise the number of the goal, counting from 1, that has to be reached first.';
-const cleanLoreName=text=>String(text||'').replace(/\[MAWS_[^\]]*\]/g,'').replace(/\s+/g,' ').trim().slice(0,160);
+const cleanLoreName=text=>String(text||'').replace(/\[MAWS_[^\]]*\]/g,'').replace(/\s+/g,' ').trim();
 const cleanLoreKeys=value=>[...new Set((Array.isArray(value)?value:String(value||'').split(/[,\n]/)).filter(x=>typeof x==='string').map(x=>x.replace(/\s+/g,' ').trim()).filter(Boolean))];
 function normalizeLoreDrafts(raw){
  const seen=new Set();
@@ -3968,13 +4029,14 @@ const PLAN_SOURCE_KINDS={chat:'Последние посты',card:'Карточ
 function normalizePlanSources(raw){
  const x=raw&&typeof raw==='object'&&!Array.isArray(raw)?raw:{};
  const uids=Array.isArray(x.entries)?x.entries.filter(n=>typeof n==='string'||typeof n==='number').map(String):null;
- return {chat:x.chat!==false,card:x.card===true,persona:x.persona===true,book:typeof x.book==='string'?x.book.slice(0,180):'',entries:uids&&[...new Set(uids)].slice(0,400),
-  // Instead of a list: the entries closest to the topic, up to this many characters.
-  ...(!uids&&Number.isInteger(x.topic)&&x.topic>=1000?{topic:x.topic}:{})};
+ const topicTokens=Number.isInteger(x.topicTokens)?x.topicTokens:Number.isInteger(x.topic)&&x.topic>=1000?Math.ceil(x.topic/2):0;
+ return {chat:x.chat!==false,card:x.card===true,persona:x.persona===true,book:typeof x.book==='string'?x.book:'',entries:uids&&[...new Set(uids)],
+  // Instead of a list: the entries closest to the topic, up to this many tokens. The older field held characters.
+  ...(!uids&&topicTokens>0?{topicTokens}:{})};
 }
 function planSourcesSummary(src){
  const parts=Object.keys(PLAN_SOURCE_KINDS).filter(kind=>src[kind]).map(kind=>PLAN_SOURCE_KINDS[kind].toLowerCase());
- if(src.book)parts.push('лорбук «'+src.book+'»'+(src.entries?' (записей: '+src.entries.length+')':src.topic?' (по теме)':''));
+ if(src.book)parts.push('лорбук «'+src.book+'»'+(src.entries?' (записей: '+src.entries.length+')':src.topicTokens?' (по теме)':''));
  return parts.join(', ')||'только данные MAWS';
 }
 // Tavern Helper is optional: without it the books are read through SillyTavern itself.
@@ -3994,23 +4056,22 @@ function planGroupCards(c){
  const group=c.groupId?(c.groups||[]).find(x=>String(x.id)===String(c.groupId)):null;if(!group)return null;
  const muted=new Set(group.disabled_members||[]);
  const members=(group.members||[]).filter(x=>!muted.has(x)).map(avatar=>(c.characters||[]).find(x=>x?.avatar===avatar)).filter(Boolean).slice(0,12);
- const share=Math.max(1000,Math.floor(12000/Math.max(1,members.length)));
  return members.map(x=>{
-  const text=(name,limit)=>String(x[name]||x.data?.[name]||'').replace(/{{char}}/gi,()=>x.name).replace(/{{user}}/gi,()=>c.name1||'').replace(/[⟦⟧]/g,'').trim().slice(0,limit);
-  return {name:x.name,description:text('description',share),personality:text('personality',600),scenario:text('scenario',600)};
+  const text=name=>String(x[name]||x.data?.[name]||'').replace(/{{char}}/gi,()=>x.name).replace(/{{user}}/gi,()=>c.name1||'').replace(/[⟦⟧]/g,'').trim();
+  return {name:x.name,description:text('description'),personality:text('personality'),scenario:text('scenario')};
  }).filter(x=>x.description||x.personality||x.scenario);
 }
 function planCast(c,src){
  if(!src.card&&!src.persona)return [];
  let card={};
  try{card=c.getCharacterCardFields?.()||{};}catch(err){console.warn('[MAWS] Карточка персонажа:',err);}
- const own=c.characters?.[c.characterId]||{},cut=(value,limit)=>String(value||'').replace(/[⟦⟧]/g,'').trim().slice(0,limit);
- const text=(name,limit)=>cut(card[name]||own[name],limit),lines=[];
- const about={description:text('description',8000),personality:text('personality',2000),scenario:text('scenario',2000)};
+ const own=c.characters?.[c.characterId]||{},clean=value=>String(value||'').replace(/[⟦⟧]/g,'').trim();
+ const text=name=>clean(card[name]||own[name]),lines=[];
+ const about={description:text('description'),personality:text('personality'),scenario:text('scenario')};
  const group=src.card?planGroupCards(c):null;
  if(group?.length)lines.push('Character cards: '+JSON.stringify(group));
  else if(src.card&&!group&&Object.values(about).some(Boolean))lines.push('Character card: '+JSON.stringify({name:c.name2||'',...about}));
- const persona=cut(card.persona||c.powerUserSettings?.persona_description,4000);
+ const persona=clean(card.persona||c.powerUserSettings?.persona_description);
  if(src.persona&&persona)lines.push("The player's persona: "+JSON.stringify({name:c.name1||'',description:persona}));
  return lines;
 }
@@ -4021,10 +4082,10 @@ async function readPlanSources(c,wish=''){
  if(src.book&&src.entries&&!list.length)throw Error('Отмеченных записей больше нет в лорбуке. Выбери их заново в «Что учесть».');
  const now=ctx(),recent=sideRecentPosts(now);
  const nearest=room=>topicalEntries(list,planFocus(getView(now),recent,wish),room);
- const taken=src.topic?nearest(src.topic):list,text=memoryText(taken);
- const close=(room=TOPIC_ROOM)=>text.length<=room?text:memoryText(nearest(room))||recentMemory(text,room);
+ const taken=src.topicTokens?nearest(src.topicTokens):list,text=memoryText(taken);
+ const close=(room=s.reading.lore)=>!room||textTokens(text)<=room?text:memoryText(nearest(room))||recentMemory(text,room);
  return {text,close,posts:src.chat?recent:[],cast:planCast(now,src),
-  note:src.topic&&list.length?taken.length?'Из лорбука взято записей: '+taken.length+' из '+list.length+'.':'В лорбуке нет записей на эту тему.':''};
+  note:src.topicTokens&&list.length?taken.length?'Из лорбука взято записей: '+taken.length+' из '+list.length+'.':'В лорбуке нет записей на эту тему.':''};
 }
 function planSourcesHtml(s){
  const src=s.planSources;
@@ -4039,15 +4100,15 @@ function bindPlanSources(root,changed=()=>{},toSettings=null){
  const failed=err=>{if(alive())note.textContent='Лорбук недоступен. '+String(err?.message||err);};
  // A whole lorebook can be larger than the model's context.
  const weigh=()=>{
-  const chosen=src().entries,topic=src().topic;
-  if(topic){note.textContent=topic>40000?'Это много: до '+Math.round(topic/1000)+' тыс. знаков.':'';return;}
-  const size=entries.filter(e=>chosen?chosen.includes(String(e.uid)):e.enabled!==false).reduce((n,e)=>n+e.content.length,0);
-  note.textContent=size>40000?'Это много: около '+Math.round(size/1000)+' тыс. знаков. '+(chosen?'Оставь только нужные записи.':'Лучше подобрать по теме или выбрать нужные.'):'';
+  const chosen=src().entries,topic=src().topicTokens;
+  if(topic){note.textContent=topic>20000?'Это много: до '+tokensLabel(topic)+'.':'';return;}
+  const size=entries.filter(e=>chosen?chosen.includes(String(e.uid)):e.enabled!==false).reduce((n,e)=>n+entryTokens(e),0);
+  note.textContent=size>20000?'Это много: примерно '+tokensLabel(size)+'. '+(chosen?'Оставь только нужные записи.':'Лучше подобрать по теме или выбрать нужные.'):'';
  };
  const drawEntries=()=>{
-  const chosen=src().entries,topic=src().topic,marked=new Set(chosen||[]),mode=chosen?'some':topic?'topic':'all';
+  const chosen=src().entries,topic=src().topicTokens,marked=new Set(chosen||[]),mode=chosen?'some':topic?'topic':'all';
   if(!src().book||!entries.length){list.replaceChildren();return;}
-  list.innerHTML=`<div class="mw-src-kinds mw-src-mode">${[['all','Все включённые'],['topic','Подобрать по теме'],['some','Выбрать записи']].map(([key,label])=>`<label><input type="radio" name="mw-src-mode" data-src-mode="${key}" ${key===mode?'checked':''}><span>${label}</span></label>`).join('')}</div>${topic?`<label class="mw-src-room">Сколько знаков взять<input type="number" inputmode="numeric" min="1000" step="1000" value="${topic}" data-src-room></label><p class="mw-src-help">Возьмёт записи, которые ближе всего к пожеланию, сцене и последним постам.</p>`:''}${chosen?`${entries.length>8?'<input type="search" data-src-find placeholder="Найти запись" aria-label="Найти запись">':''}<ul class="mw-src-list">${entries.map(e=>`<li><label><input type="checkbox" data-src-entry="${esc(e.uid)}" ${marked.has(String(e.uid))?'checked':''}><span>${esc(e.name||'Запись '+e.uid)}${e.enabled===false?' <small>выключена</small>':''}</span></label></li>`).join('')}</ul>`:''}`;
+  list.innerHTML=`<div class="mw-src-kinds mw-src-mode">${[['all','Все включённые'],['topic','Подобрать по теме'],['some','Выбрать записи']].map(([key,label])=>`<label><input type="radio" name="mw-src-mode" data-src-mode="${key}" ${key===mode?'checked':''}><span>${label}</span></label>`).join('')}</div>${topic?`<label class="mw-src-room">Сколько токенов взять<input type="number" inputmode="numeric" min="1" step="1" value="${topic}" data-src-room></label><p class="mw-src-help">Возьмёт записи, которые ближе всего к пожеланию, сцене и последним постам.</p>`:''}${chosen?`${entries.length>8?'<input type="search" data-src-find placeholder="Найти запись" aria-label="Найти запись">':''}<ul class="mw-src-list">${entries.map(e=>`<li><label><input type="checkbox" data-src-entry="${esc(e.uid)}" ${marked.has(String(e.uid))?'checked':''}><span>${esc(e.name||'Запись '+e.uid)}${e.enabled===false?' <small>выключена</small>':''}</span></label></li>`).join('')}</ul>`:''}`;
   weigh();
  };
  const loadEntries=async()=>{
@@ -4079,8 +4140,8 @@ function bindPlanSources(root,changed=()=>{},toSettings=null){
   const t=e.target,data=t.dataset;e.stopPropagation();
   if(data.src)save({[data.src]:t.checked});
   else if(t===book){save({book:book.value,entries:null});void loadEntries();}
-  else if(data.srcMode){save({entries:data.srcMode==='some'?[]:null,topic:data.srcMode==='topic'?TOPIC_ROOM:null});drawEntries();list.querySelector('[data-src-mode="'+data.srcMode+'"]')?.focus();}
-  else if(data.srcRoom!==undefined){const room=Math.trunc(Number(t.value));if(room>=1000)save({topic:room});else t.value=src().topic;weigh();}
+  else if(data.srcMode){save({entries:data.srcMode==='some'?[]:null,topicTokens:data.srcMode==='topic'?read(ctx()).reading.lore||READING_ROOMS.lore:null,topic:null});drawEntries();list.querySelector('[data-src-mode="'+data.srcMode+'"]')?.focus();}
+  else if(data.srcRoom!==undefined){const room=Math.trunc(Number(t.value));if(room>0)save({topicTokens:room});else t.value=src().topicTokens;weigh();}
   else if(data.srcEntry!==undefined)save({entries:[...list.querySelectorAll('[data-src-entry]')].filter(x=>x.checked).map(x=>x.dataset.srcEntry)}),weigh();
  });
  box.addEventListener('input',e=>{
@@ -4119,7 +4180,7 @@ function mysteryNotesHtml(id,state,latest,writing,open){
  const toggle=(label,main='',extra='')=>`<button type="button" class="${main}" data-action="mysteryNotes" data-quest="${esc(id)}" aria-expanded="${open}" ${extra}>${label}${mwIcon(open?'chevronUp':'chevronDown')}</button>`;
  const title=`<strong>Что известно</strong>${rows.length?` <small>${rows.length}</small>`:''}`;
  return `<section class="mw-mys-notes"><div class="mw-mys-notes-head">${many?toggle(title,'mw-mys-notes-fold'):`<span class="mw-mys-notes-fold">${title}</span>`}${latest&&!writing?`<button type="button" data-action="mysteryNote" data-quest="${esc(id)}" aria-label="Записать свою догадку">${mwIcon('plus')}<span>Записать</span></button>`:''}</div>
- ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" maxlength="${MYSTERY_LIMITS.note}" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
+ ${writing?`<form class="mw-editform mw-mys-form" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="3" required></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`:''}
  ${rows.length?`<ul class="${many&&!open?'is-cut':''}">${shown.map(x=>`<li class="mw-mys-${x.type}"><span><b>${INVESTIGATION_TYPES[x.type]}</b> ${esc(x.text)}${x.knownBy.length?`<small>Знают: ${esc(x.knownBy.join(', '))}</small>`:''}</span>${latest?`<button type="button" data-action="mysteryNoteDrop" data-quest="${esc(id)}" data-note="${esc(x.id)}" aria-label="Убрать запись" title="Убрать запись">×</button>`:''}</li>`).join('')}</ul>${many?toggle(open?'Свернуть':'Показать ещё '+(rows.length-shown.length),'mw-mys-more'):''}`:writing?'':'<p>Находки и догадки из постов появятся здесь сами.</p>'}</section>`;
 }
 // What a card of a mystery says, whichever look draws it.
@@ -4285,9 +4346,9 @@ function modelReplyDetails(raw){
  const details=doc.createElement('details'),heading=doc.createElement('summary'),field=doc.createElement('textarea');
  details.dataset.modelReply='';heading.textContent='Ответ модели';field.value=raw;field.readOnly=true;field.rows=5;field.setAttribute('aria-label','Ответ модели');details.append(heading,field);return details;
 }
-function recentMemory(memory,limit=16000){
- if(memory.length<=limit)return memory;
- const cut=memory.slice(-limit),start=cut.indexOf('\n### ');return start<0?cut:cut.slice(start+1);
+function recentMemory(memory,limit=READING_ROOMS.lore){
+ if(textTokens(memory)<=limit)return memory;
+ const cut=tokenTail(memory,limit),start=cut.indexOf('\n### ');return start<0?cut:cut.slice(start+1);
 }
 // An empty reply usually means that the context or the budget was too large: one more try.
 async function plannerReply(ask,memory,pending,status,kind,budget=4000,second=budget*2,shorter=recentMemory){
@@ -4309,15 +4370,15 @@ function openMysteryEditor(id=null,draft=null){
  const c=ctx(),scope=currentScope(c),saved=id?getView(c).mysteryDefs[id]:null;
  if(id&&!saved)return;
  let def=copyPlain(draft||saved||{title:'',hook:'',truth:'',avoid:'',topics:[],steps:[]});
- const L=MYSTERY_LIMITS,marks=id?getView(c).mysteries[id].marks:{},spoilers=!!(draft||saved);
+ const marks=id?getView(c).mysteries[id].marks:{},spoilers=!!(draft||saved);
  const root=openWorkflow(saved?'Изменить тайну':'Своя тайна','<form data-mystery-editor></form>'),form=root.querySelector('form');
- const field=(name,label,value,rows=0,limit=400,hint='')=>`<label>${label}${rows?`<textarea data-field="${name}" rows="${rows}" maxlength="${limit}" placeholder="${esc(hint)}">${esc(value||'')}</textarea>`:`<input data-field="${name}" maxlength="${limit}" value="${esc(value||'')}" placeholder="${esc(hint)}">`}</label>`;
- const clueHtml=(clue,i)=>`<li data-clue="${esc(clue.id||'')}"><div class="mw-mys-edit-head"><b>Улика ${i+1}${marks[clue.id]?' · найдена':''}</b><button type="button" data-drop-clue aria-label="Убрать улику ${i+1}">Убрать</button></div>${field('title','Что это',clue.title,0,L.clue,'Например: мокрый плащ у печи')}${field('playerHint','Подсказка для игрока',clue.playerHint,0,L.hint,'Где искать, без спойлеров')}<details><summary>Для модели</summary>${field('directorPrompt','Как она может попасть в сцену',clue.directorPrompt,2,L.how)}${field('complete_when','Когда считать найденной',clue.complete_when,2,L.when)}</details></li>`;
- const stepHtml=(step,i)=>`<li class="mw-mys-edit-step" data-step="${esc(step.id||'')}"><div class="mw-mys-edit-head"><strong>Прорыв ${i+1}${marks[step.id]?' · случился':''}</strong><button type="button" data-drop-step aria-label="Убрать прорыв ${i+1}">Убрать</button></div>${field('title','Название',step.title,0,L.step)}${field('question','Вопрос, который видно до прорыва',step.question,0,L.question,'Например: кто был наверху в ту ночь?')}${field('reveal','Что станет известно',step.reveal,3,L.reveal)}<details><summary>Для модели</summary>${field('complete_when','Когда считать, что это узнали',step.complete_when,2,L.when)}</details><ol class="mw-mys-edit-clues">${step.clues.map(clueHtml).join('')}</ol>${step.clues.length<MAX_MYSTERY_CLUES?'<button type="button" data-add-clue>Добавить улику</button>':''}</li>`;
- const plan=()=>`${field('truth','Разгадка',def.truth,3,L.truth,'Можно оставить пустой, если её пока не знает никто')}${field('avoid','Чего избегать',def.avoid,2,L.avoid)}<ol class="mw-mys-edit-steps">${def.steps.map(stepHtml).join('')}</ol>${def.steps.length<MAX_MYSTERY_STEPS?'<button type="button" data-add-step>Добавить прорыв</button>':''}${def.steps.length?`<label class="mw-arc-final"><input type="checkbox" data-last-final ${def.steps.at(-1).final?'checked':''}><span><b>Последний прорыв раскрывает тайну</b><small>Без галочки к ней можно будет придумать следующий</small></span></label>`:''}`;
+ const field=(name,label,value,rows=0,hint='')=>`<label>${label}${rows?`<textarea data-field="${name}" rows="${rows}" placeholder="${esc(hint)}">${esc(value||'')}</textarea>`:`<input data-field="${name}" value="${esc(value||'')}" placeholder="${esc(hint)}">`}</label>`;
+ const clueHtml=(clue,i)=>`<li data-clue="${esc(clue.id||'')}"><div class="mw-mys-edit-head"><b>Улика ${i+1}${marks[clue.id]?' · найдена':''}</b><button type="button" data-drop-clue aria-label="Убрать улику ${i+1}">Убрать</button></div>${field('title','Что это',clue.title,0,'Например: мокрый плащ у печи')}${field('playerHint','Подсказка для игрока',clue.playerHint,0,'Где искать, без спойлеров')}<details><summary>Для модели</summary>${field('directorPrompt','Как она может попасть в сцену',clue.directorPrompt,2)}${field('complete_when','Когда считать найденной',clue.complete_when,2)}</details></li>`;
+ const stepHtml=(step,i)=>`<li class="mw-mys-edit-step" data-step="${esc(step.id||'')}"><div class="mw-mys-edit-head"><strong>Прорыв ${i+1}${marks[step.id]?' · случился':''}</strong><button type="button" data-drop-step aria-label="Убрать прорыв ${i+1}">Убрать</button></div>${field('title','Название',step.title,0)}${field('question','Вопрос, который видно до прорыва',step.question,0,'Например: кто был наверху в ту ночь?')}${field('reveal','Что станет известно',step.reveal,3)}<details><summary>Для модели</summary>${field('complete_when','Когда считать, что это узнали',step.complete_when,2)}</details><ol class="mw-mys-edit-clues">${step.clues.map(clueHtml).join('')}</ol>${step.clues.length<MAX_MYSTERY_CLUES?'<button type="button" data-add-clue>Добавить улику</button>':''}</li>`;
+ const plan=()=>`${field('truth','Разгадка',def.truth,3,'Можно оставить пустой, если её пока не знает никто')}${field('avoid','Чего избегать',def.avoid,2)}<ol class="mw-mys-edit-steps">${def.steps.map(stepHtml).join('')}</ol>${def.steps.length<MAX_MYSTERY_STEPS?'<button type="button" data-add-step>Добавить прорыв</button>':''}${def.steps.length?`<label class="mw-arc-final"><input type="checkbox" data-last-final ${def.steps.at(-1).final?'checked':''}><span><b>Последний прорыв раскрывает тайну</b><small>Без галочки к ней можно будет придумать следующий</small></span></label>`:''}`;
  let planOpen=!spoilers||def.shown===true;
  const draw=()=>{
-  form.innerHTML=`${field('title','Название',def.title,0,L.title,'Например: погасший маяк')}${field('hook','Вопрос, который не даёт покоя',def.hook,2,L.hook)}${field('topics','Другие названия темы, через запятую',(def.topics||[]).join(', '),0,400,'По ним находки из постов попадут в эту тайну')}${spoilers?`<details data-plan ${planOpen?'open':''}><summary>План: разгадка, прорывы и улики (спойлеры)</summary>${plan()}</details>`:`<section data-plan>${plan()}</section>`}<label class="mw-arc-final"><input type="checkbox" data-hide ${def.shown?'':'checked'}><span><b>Скрыть от меня разгадку и прорывы</b><small>Без галочки весь план будет виден в карточке тайны</small></span></label><p data-status role="status"></p><div class="mw-formactions"><button type="submit">Сохранить</button></div>`;
+  form.innerHTML=`${field('title','Название',def.title,0,'Например: погасший маяк')}${field('hook','Вопрос, который не даёт покоя',def.hook,2)}${field('topics','Другие названия темы, через запятую',(def.topics||[]).join(', '),0,'По ним находки из постов попадут в эту тайну')}${spoilers?`<details data-plan ${planOpen?'open':''}><summary>План: разгадка, прорывы и улики (спойлеры)</summary>${plan()}</details>`:`<section data-plan>${plan()}</section>`}<label class="mw-arc-final"><input type="checkbox" data-hide ${def.shown?'':'checked'}><span><b>Скрыть от меня разгадку и прорывы</b><small>Без галочки весь план будет виден в карточке тайны</small></span></label><p data-status role="status"></p><div class="mw-formactions"><button type="submit">Сохранить</button></div>`;
  };
  const collect=()=>{
   const get=(box,name)=>[...box.querySelectorAll('[data-field="'+name+'"]')].find(x=>(x.closest('[data-clue],[data-step]')||form)===box)?.value.trim()||'';
@@ -4353,7 +4414,7 @@ function openMysteryEditor(id=null,draft=null){
 }
 function openMysteryClosing(id){
  const c=ctx(),def=getView(c).mysteryDefs[id];if(!def)return;
- const root=openWorkflow('Закрыть тайну',`<p><b>${esc(def.title)}</b></p>${def.truth?'<p>Если тайна раскрыта, в карточке появится её разгадка.</p>':'<label>Разгадка, если она нашлась<textarea data-truth rows="3" maxlength="${MYSTERY_LIMITS.truth}"></textarea></label>'}<div class="mw-formactions"><button type="button" data-end="solved">Тайна раскрыта</button><button type="button" data-end="dropped">Оставить нераскрытой</button></div>`);
+ const root=openWorkflow('Закрыть тайну',`<p><b>${esc(def.title)}</b></p>${def.truth?'<p>Если тайна раскрыта, в карточке появится её разгадка.</p>':'<label>Разгадка, если она нашлась<textarea data-truth rows="3"></textarea></label>'}<div class="mw-formactions"><button type="button" data-end="solved">Тайна раскрыта</button><button type="button" data-end="dropped">Оставить нераскрытой</button></div>`);
  for(const button of root.querySelectorAll('[data-end]'))button.onclick=()=>{
   const now=ctx();if(currentScope(now)!==currentScope(c)||!getView(now).mysteryDefs[id])return;
   const truth=root.querySelector('[data-truth]')?.value.trim();
@@ -4544,7 +4605,7 @@ function mawsShouldCelebrate(isManual,completionAt,freshTurnAt){
 }
 // Pure test mode leaves SillyTavern untouched. Accessible from Node/Chromium fixtures.
 if(typeof window!=='undefined'&&(window.__MAWS_UNIVERSAL_TEST_ONLY__||window.__MAWS_V11_TEST_ONLY__)){
- const api={ACH_PRINT,achSame,achDropAll,achBack,ACH_NUMBERS,ACH_LORE_ROOM,normalizeAchievements,normalizeAchPlan,achFold,achQuoted,achPost,achBody,achPlaces,achStories,achShelf,achChecks,achScanPart,achAwards,achProof,achGive,achUndo,achLit,achDrop,achAdd,achForProfile,achLinks,achPlanPrompt,achSearchPrompt,readAchIdeas,readAchFinds,achRows,achPieces,achTooLong,achExchange,achWhole,achRead,achGrown,achScene,achRecent,achUnread,achLoreText,achEntryOn,achWhen,achPlural,hudWishes,hudRequestBody,hudRequestTarget,pastStories,storiesForModel,normalizeStoryMemory,storyContext,hudCast,hudNotes,hudStatus,hudReader,findNotes,VECTOR_ADDRESSES,vectorSettings,noteNumber,normalizeNoteMemory,notesForModel,noteFocus,rankedEntries,storyOver,storyIdeasPrompt,readStoryIdeas,mysteryNotesHtml,brokenMarks,mendMarks,dropMarks,parsedTags,hudScene,withHud,hudDate,followHud,sceneLine,sceneBarHtml,openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
+ const api={ACH_PRINT,achSame,achDropAll,achBack,ACH_NUMBERS,READING_ROOMS,textTokens,tokenTail,tokenChars,mawsAuditHistoryBatch,textPieces,achNoCode,normalizeAchievements,normalizeAchPlan,achFold,achQuoted,achPost,achBody,achPlaces,achStories,achShelf,achChecks,achScanPart,achAwards,achProof,achGive,achUndo,achLit,achDrop,achAdd,achForProfile,achLinks,achPlanPrompt,achSearchPrompt,readAchIdeas,readAchFinds,achRows,achPieces,achTooLong,achExchange,achRead,achGrown,achScene,achRecent,achUnread,achLoreText,achEntryOn,achWhen,achPlural,hudWishes,hudRequestBody,hudRequestTarget,pastStories,storiesForModel,normalizeStoryMemory,storyContext,hudCast,hudNotes,hudStatus,hudReader,findNotes,VECTOR_ADDRESSES,vectorSettings,noteNumber,normalizeNoteMemory,notesForModel,noteFocus,rankedEntries,storyOver,storyIdeasPrompt,readStoryIdeas,mysteryNotesHtml,brokenMarks,mendMarks,dropMarks,parsedTags,hudScene,withHud,hudDate,followHud,sceneLine,sceneBarHtml,openingPlacePrompt,readOpeningPlaces,storyBeginning,readableState,remarkScenes,openingMark,memoryText,normalizeReading,stripRules,sceneFormatRule,sceneBreaks,readablePost,rpCalendar,sceneEvidence,topicWords,topicFocus,planFocus,topicalEntries,storyMemoryList,planCheckPrompt,readPlanCheck,keepToWish,normalizeLoreDrafts,plannedLore,loreTitle,loreEntry,loreToCreate,normalize,defaultState,mergeSummaryDraft,normalizePlanSources,planSourcesSummary,planCast,recentMemory,normalizeMystery,normalizeMysteries,projectMysteries,mysteryProgress,mysteryPrompt,mysteryChecks,mysteryReceipts,mysteryPlanPrompt,nextBreakthroughPrompt,normalizeMysteryPlan,planningReply,plannerReply,wholeReply,replyCutOff,mysteryText,mysteryNoteId,saveMystery,addBreakthrough,mysteryEvents,getHashes,pickSettings,sharedSettings,withSharedSettings,keepSharedSettings,hasOwnSettings,SHARED_KEY,isKaomoji,thoughtParts,tavernPalette,paletteShades,contrastOf,speakerNameKey,replaceExistingPack,markerIsVague,speechText,ownState,avatarFrame,avatarFrameStyle,avatarCover,avatarMove,avatarZoomTo,avatarBakeScale,mergePromptOverrides,mergeRequestOverrides,DISPLAY_PARTS,normalizeDisplay,tracks,setTracked,stripUntracked,trackedPrompt,sceneScanInstruction,sceneReceiptsAllowed,keptScanReceipt,recordAnchor,MAWS_REQUESTS,MAWS_REQUEST_FIELDS,mawsNormalizeRequestOverrides,mawsResolveRequestSettings,mawsFitRequestInput,mawsServiceRequest,mawsRpText,contentFp,legacyContentFp,contentSigMatches,relationshipLabel,PROMPT_FIELDS,promptValue,sidePlanPrompt,investigationReceipts,normalizeGeneratedPlan,mawsServiceProfile,sceneReceipts,storyMemoryEntries,validateDetailedMemory,parseCombinedSummary,ARCHIVE_SUMMARY_INSTRUCTION,LOREBOOK_SUMMARY_INSTRUCTION,storyContext,mainPlanPrompt,nextArcPrompt,askWithRoom,wholeText,sideReply,replyLimitNow,MAX_ARC_GOALS,arcJournal,arcQuotes,addSerialArc,storyDefinitionForExport,skipDraftPrompt,activateQuest,enforceSingleQuest,normalizeEpisode,project,currentFocusPrompt,questGoalChecks,questCheckPrompt,validateQuestArcPlan,arcDefinitions,applyArcProjection,defaultState,compactForStorage,firstActiveQuestSnapshot,questArchiveReceipt,auditConditions,auditThreshold,auditComplete,progress,hash,normalizeSpeakerMarker,validSpeakerMarker,SPEECH_COLORS,SPEECH_FORMATS,SPEECH_VOICE_COLOR,markerFromName,speakerOf,normalizeSpeakerStyles,normalizeSpeech,nextSpeakerColor,colorDistance,luminance,readableSpeechColor,speechMarksIn,syncSpeakers,recolorSpeakers,speechSampleParts,guessSpeechFormat,speechFormat,speechPrompt,parseSpeakerTable,importSpeakers,renameSpeaker,markSpeech,voiceColor,fp,normalize,questDefs,validateStoryPack,installStoryPack,explicitNamedParticipants,idForName,anyNamedIn,rpCalendar,rpDateHint,rpElapsed,rpNarratedPassage,rpDateFormat,makeProfile,validateProfile,applyImportedProfile,genreOf,MODEL_GENRES,DISPLAY_PHRASES,companionsOf,questTags,questCharacterIds,socialIntensity,socialStatusStyle,socialActingCast,socialBehaviorLine,socialBehaviorPrompt,goalGuidance,nextEpisode,normalizeOpening,openingFieldsError,openingState,openingFor,openingPrompt,arcBookMark,arcBookStories,arcBookWants,nextMainQuest,validateSideChoices,QUEST_GENRES,mawsAllowsSilentSceneScan,mawsShouldCelebrate,avatarSourceKind,redactSecrets,safeObjectKey,safeQuestRecords};
  window.__MAWS_UNIVERSAL_API__=api;window.__MAWS_V11_API__=api;return;
 }
 const host=window.parent,doc=host.document;
@@ -4700,7 +4761,7 @@ function compactForStorage(state){
     state.questArchive ||= {};
     for(const [qid,q] of Object.entries(rec?.data?.quests||{})){
      if(['completed','failed','discontinued','declined'].includes(q?.status)){
-      state.questArchive[qid]={index:+k,sig:rec.sig,contentSig:rec.contentSig,status:q.status,summary:String(q.summary||'').slice(0,700),endedAt:q.endedAt||null};
+      state.questArchive[qid]={index:+k,sig:rec.sig,contentSig:rec.contentSig,status:q.status,summary:String(q.summary||''),endedAt:q.endedAt||null};
      }
     }
     delete timeline[k];
@@ -4972,7 +5033,7 @@ async function runVisibleAction(id,working,task){const existing=actionState(id);
  finally{redraw();}
 }
 
-async function requestConnectionTest(c,profile){const state={...read(c),auditorProfileId:profile};const start=Date.now();const raw=await mawsServiceRequest(c,state,promptValue(state,'service.connectionTest'),replyRoom('connection-test')[0],'connection-test');const answer=String(raw||'').trim();if(!answer)throw Error('Пустой ответ модели');return {answer:answer.slice(0,240),duration:((Date.now()-start)/1000).toFixed(1)};}
+async function requestConnectionTest(c,profile){const state={...read(c),auditorProfileId:profile};const start=Date.now();const raw=await mawsServiceRequest(c,state,promptValue(state,'service.connectionTest'),replyRoom('connection-test')[0],'connection-test');const answer=String(raw||'').trim();if(!answer)throw Error('Пустой ответ модели');return {answer:answer,duration:((Date.now()-start)/1000).toFixed(1)};}
 async function testSettingsConnection(){return runVisibleAction('connection-test','Проверяю профиль…',async()=>{
  const c=ctx(),scope=currentScope(c),state=read(c),profile=mawsServiceProfile(state);
  const result=await requestConnectionTest(c,profile);if(currentScope(ctx())!==scope)throw Error('За время проверки сменился чат');
@@ -4994,14 +5055,14 @@ function sceneReceipts(parsed,reply,context,baseline,tagged=parsedTags(reply)){
  }
  for(const candidate of (Array.isArray(parsed.new_npcs)?parsed.new_npcs:[]).slice(0,8)){
   if(typeof candidate?.name!=='string')continue;
-  const name=candidate.name.replace(/[\n\r|⟦⟧]/g,' ').trim().slice(0,65);
+  const name=candidate.name.replace(/[\n\r|⟦⟧]/g,' ').trim();
   if(name.length<2||!anyNamedIn(reply,[name])||Object.values(byId).some(p=>[p.name,p.sourceName].some(alias=>characterKey(alias)===characterKey(name)))||characterKey(name)===characterKey(baseline.identity?.player)||unnamedCharacter(name))continue;
   const id='AUTO_'+hash(name.toLocaleLowerCase('ru')).toUpperCase();
   if(byId[id]||(baseline.suppressed||[]).includes(id)||tagged.some(e=>e.kind==='npc'&&e.name.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru')))continue;
   const role=candidate.role==='Антагонист'?'Антагонист':'NPC',fixed=generatedNpcAppearance(candidate.fixed);
-  events.push({kind:'npcCandidate',person:id,name,role,fixed,short:String(candidate.short||'').slice(0,120),gender:String(candidate.gender||'').slice(0,25)});
+  events.push({kind:'npcCandidate',person:id,name,role,fixed,short:String(candidate.short||''),gender:String(candidate.gender||'')});
  }
- const clean=x=>String(x||'').replace(/⟦MAWS_[^⟧]*⟧|\[MAWS_[^\]\n]*\]/g,'').replace(/\s+/g,' ').trim();
+ const clean=x=>dropMarks(x).replace(/\s+/g,' ').trim();
  const proof=clean(context),seen=new Set();
  for(const change of (Array.isArray(parsed.social_changes)?parsed.social_changes:[]).slice(0,20)){
   const id=idForName(change?.person,byId),p=byId[id],delta=change?.delta??0,quote=clean(change?.evidence);
@@ -5057,15 +5118,15 @@ function queueSceneScan(force=false){
  return Promise.resolve(result).finally(()=>{sceneQueued=false;});
 }
 // Only the parts the player keeps are requested from the service model.
-function sceneScanInstruction(s,view,prevScene,current,messages,checks=[],exchange=[]){
+function sceneScanInstruction(s,view,prevScene,current,messages,checks=[]){
  const on=key=>tracks(s,key),npcs=on('npcs'),relations=on('relations')&&!view.hudRelations;
  const shape=[on('date')&&'"dateISO":null',on('time')&&'"time":null',on('place')&&'"place":null',on('attendance')&&'"present":null',on('summary')&&'"summary":null','"met_ids":[]',npcs&&'"new_npcs":[]',relations&&'"social_changes":[]',on('investigation')&&'"investigation":[]'].filter(Boolean).join(',');
- const about=[on('attendance')&&'present — those physically present now',on('summary')&&'summary — one sentence of up to 180 characters'].filter(Boolean).join('; ');
+ const about=[on('attendance')&&'present — those physically present now',on('summary')&&'summary — one short sentence'].filter(Boolean).join('; ');
  const scene=data=>sceneFacts(data,s);
  return `${trackedPrompt(s,'service.sceneScan')} ${SERVICE_LANGUAGE} Names from the chat: ${JSON.stringify(view.identity)}. If the messages are about the character of the active card, use their name from the chat data even when the post describes them without a name. Do not include the name of the player\'s character or descriptions like "a nameless man" among new characters. Do not give a name to a stranger. JSON only: {${shape}}. null — the previous value. ${about?about+'. ':''}met_ids — IDs of existing characters who really met {{user}} in the latest reply. `+
   (npcs?'new_npcs — new named characters who act in the latest reply: [{"name":"name from the text","role":"NPC","fixed":"English Danbooru appearance tags for NAI V5","short":"role in the scene","gender":"if established"}]. ':'')+
   (relations?'social_changes: [{"person":"ID or name","delta":2,"label":"short status","evidence":"verbatim quote"}]. delta — an integer from -8 to 8; without a meaningful event return an empty list. Just sharing a scene does not change a relationship. If MAWS_SOCIAL or MAWS_REL has already changed the score, give delta:0 and a new label when the status itself has changed. delta:0 is also allowed when the status changes and the score does not. If the status is the same, leave label empty. A new wording needs a verbatim quote from the latest exchange. ':'')+
-  (on('investigation')?'investigation — only what changed in the investigation in the latest exchange: [{"topic":"a lasting name of the topic","type":"clue|hypothesis|finding|consequence|question|refuted","text":"what changed","quote":"a verbatim phrase of at least 12 characters","known_by":["names of those who learned it in the game"]}]. Do not repeat records that have not changed. Current topics: '+JSON.stringify((view.world.investigation||[]).slice(-30).map(({topic,type,text,knownBy})=>({topic,type,text,knownBy})))+'. '+mysteryScanPart(view):'')+achScanPart(s,checks,exchange)+
+  (on('investigation')?'investigation — only what changed in the investigation in the latest exchange: [{"topic":"a lasting name of the topic","type":"clue|hypothesis|finding|consequence|question|refuted","text":"what changed","quote":"a verbatim phrase of at least 12 characters","known_by":["names of those who learned it in the game"]}]. Do not repeat records that have not changed. Current topics: '+JSON.stringify((view.world.investigation||[]).slice(-30).map(({topic,type,text,knownBy})=>({topic,type,text,knownBy})))+'. '+mysteryScanPart(view):'')+achScanPart(s,checks)+
   'Use only established facts; leave unknown fields empty'+(npcs?', except the editable suggested appearance in new_npcs[].fixed. '+NPC_APPEARANCE_RULES:'.')+
   ` Existing characters: ${JSON.stringify([...view.people,...view.npcs].filter(p=>p.met&&!p.hidden).map(p=>({id:p.id,name:p.name,...(relations?{score:p.score,status:relationshipLabel(p)}:{})})))}. Previous scene: ${JSON.stringify(scene(prevScene))}. Current: ${JSON.stringify(scene(current))}. Messages: ${JSON.stringify(messages)}`;
 }
@@ -5107,11 +5168,11 @@ function performSceneScan(force=false){
   if(!force&&sceneAttemptKey===attemptKey)return;sceneAttemptKey=attemptKey;
   const prior=latestPriorRecord(c,s,id);
   const prevScene=prior?.[1]?.data?.scene||rec.data.scene;
-  const messages=(c.chat||[]).slice(Math.max(0,id-2),id+1).map((m,j)=>({m,index:Math.max(0,id-2)+j})).filter(({m,index})=>(user(m)||asst(m))&&!mawsHiddenDomPost(index)).map(({m})=>({role:user(m)?'player':'reply',text:mawsRpText(m?.mes).replace(/⟦MAWS_[^⟧]*⟧/g,'').slice(-3200)}));
+  const messages=(c.chat||[]).slice(Math.max(0,id-2),id+1).map((m,j)=>({m,index:Math.max(0,id-2)+j})).filter(({m,index})=>(user(m)||asst(m))&&!mawsHiddenDomPost(index)).map(({m})=>({role:user(m)?'player':'reply',text:achNoCode(dropMarks(mawsRpText(m?.mes))).trim()}));
   const found=getView(c),ownNote=e=>e.kind==='investigation'&&e.source==='sceneScan'&&e.anchor?.id===id;
   // These notes are written anew, so the model must not see them as already recorded.
   const roster=s.ledger.some(ownNote)?{...found,world:{...found.world,investigation:project(c.chat||[],{...s,ledger:s.ledger.filter(e=>!ownNote(e))},id).world?.investigation||[]}}:found;
-  const wanted=achChecks(c.chat||[],s,found),whole=wanted.length?achWhole(c.chat,id):[],instruction=list=>sceneScanInstruction(s,roster,prevScene,rec.data.scene,messages,list,whole);
+  const wanted=achChecks(c.chat||[],s,found),instruction=list=>sceneScanInstruction(s,roster,prevScene,rec.data.scene,messages,list);
   sceneBusy=true;
   try{
    const scanIsCurrent=now=>!stopped&&chatEpoch===epoch&&currentScope(now)===scope&&
@@ -5127,11 +5188,11 @@ function performSceneScan(force=false){
    const next=read(now),saved=timelineRecord(now,next,id);if(!saved)return;
    let scene={...saved.data.scene};
    if(tracks(s,'date')&&validDateISO(parsed.dateISO)){if(scene.dateISO!==parsed.dateISO)delete scene.dateText;scene.dateISO=parsed.dateISO;}
-   if(tracks(s,'time')&&typeof parsed.time==='string'&&parsed.time.trim())scene.time=parsed.time.replace(/[\n\r|]/g,' ').trim().slice(0,70);
-   if(tracks(s,'place')&&typeof parsed.place==='string'&&parsed.place.trim())scene.place=parsed.place.replace(/[\n\r|]/g,' ').trim().slice(0,100);
+   if(tracks(s,'time')&&typeof parsed.time==='string'&&parsed.time.trim())scene.time=parsed.time.replace(/[\n\r|]/g,' ').trim();
+   if(tracks(s,'place')&&typeof parsed.place==='string'&&parsed.place.trim())scene.place=parsed.place.replace(/[\n\r|]/g,' ').trim();
    if(next.hudScene!==false)scene=withHud(scene,now.chat?.[id]);
-   if(tracks(s,'attendance')&&Array.isArray(parsed.present))scene.present=parsed.present.filter(x=>typeof x==='string').slice(0,9).map(x=>x.replace(/[\n\r|]/g,' ').trim().slice(0,70)).filter(Boolean);
-   if(tracks(s,'summary')&&typeof parsed.summary==='string'&&parsed.summary.trim())scene.summary=parsed.summary.replace(/[\n\r|]/g,' ').trim().slice(0,200);
+   if(tracks(s,'attendance')&&Array.isArray(parsed.present))scene.present=parsed.present.filter(x=>typeof x==='string').slice(0,9).map(x=>x.replace(/[\n\r|]/g,' ').trim()).filter(Boolean);
+   if(tracks(s,'summary')&&typeof parsed.summary==='string'&&parsed.summary.trim())scene.summary=parsed.summary.replace(/[\n\r|]/g,' ').trim();
    // Reconcile character discoveries into the SAME ledger used by tags/manual edits.
    // Evidence must be in the latest assistant reply, never in older context alone.
    const reply=mawsRpText(now.chat?.[id]?.mes);
@@ -5269,28 +5330,31 @@ function mawsAuditHistoryRows(chat,last){
  const rows=[];
  for(let j=0;j<=last;j++){
   const m=chat[j];if(mawsHiddenDomPost(j)||(!asst(m)&&!user(m)))continue;
-  const clean=mawsRpText(m.mes).replace(TAG,'').slice(-5600).trim();
+  const clean=achNoCode(mawsRpText(m.mes).replace(TAG,'')).trim();
   if(clean)rows.push({message:j,role:user(m)?'PLAYER':'NARRATOR',text:clean});
  }
  return rows;
 }
-function mawsAuditHistoryBatch(rows,part,maxChars=36000){
- if(rows.reduce((n,x)=>n+x.text.length,0)<=maxChars)return rows;
+function mawsAuditHistoryBatch(whole,part,room=READING_ROOMS.goals){
+ if(!room||whole.reduce((n,x)=>n+entryTokens(x),0)<=room)return whole;
+ // A long post goes in parts, so that the fitting one is found wherever it stands.
+ const piece=Math.min(2800,Math.ceil(room/6));
+ const rows=whole.flatMap(r=>entryTokens(r)<=piece?[r]:textPieces(r.text,tokenChars(r.text,piece)).map(text=>({...r,text})));
  const stop=new Set(['истории','произошло','произошедшее','реально','игрока','состоялась','состоялся','который','которая','условие','задания','действительно','персона','персонаж','событие','получил','получила','когда','перед','после','должен','должна','разговор','время']);
  const terms=new Set(part.flatMap(q=>[q.text,q.goalTitle,q.questTitle,q.arcTitle].join(' ').toLocaleLowerCase('ru').match(/[а-яёa-z]{5,}/g)||[]).filter(x=>!stop.has(x)));
  const ranked=rows.map((r,i)=>{
   const words=new Set((r.text.toLocaleLowerCase('ru').match(/[а-яёa-z]{5,}/g)||[]));
   let score=0;for(const term of terms)if(words.has(term)||[...words].some(w=>w.length>5&&term.length>5&&w.slice(0,5)===term.slice(0,5)))score+=2;
   if(i<3||i>=rows.length-3)score+=2;
-  return {r,i,score};
+  return {r,i,score,size:entryTokens(r)};
  });
  const chosen=new Set(),budget={used:0};
- const add=x=>{if(chosen.has(x.i))return;if(budget.used+x.r.text.length>maxChars)return;chosen.add(x.i);budget.used+=x.r.text.length;};
+ const add=x=>{if(chosen.has(x.i))return;if(budget.used+x.size>room)return;chosen.add(x.i);budget.used+=x.size;};
  // Preserve beginning, end, and some evenly spaced context before topical passages.
  for(const x of ranked.slice(0,3))add(x);
  for(const x of ranked.slice(-3))add(x);
  const sorted=ranked.slice().sort((a,b)=>b.score-a.score||a.i-b.i);
- for(const x of sorted){if(budget.used>=maxChars*.86)break;add(x);}
+ for(const x of sorted){if(budget.used>=room*.86)break;add(x);}
  const stride=Math.max(1,Math.floor(rows.length/12));
  for(let i=0;i<ranked.length;i+=stride)add(ranked[i]);
  return ranked.filter(x=>chosen.has(x.i)).map(x=>x.r);
@@ -5384,7 +5448,7 @@ async function manualProgressAuditCore(){
    if(stopped||currentScope(now)!==scope||lastAssistant(now.chat||[])!==id||contentFp(now.chat[id])!==signature)throw Error('Чат изменился во время проверки. Результаты не применены.');
    auditStatus('Проверяется пакет '+(bi+1)+' из '+batches.length+' · подтверждено '+approved.length,true);
    const part=batches[bi];
-   const history=mawsAuditHistoryBatch(fullHistory,part);
+   const history=mawsAuditHistoryBatch(fullHistory,part,read(c).reading.goals);
    const instruction=promptValue(read(c),'service.audit')+' Answer with JSON {"answers":[{"quest":"ID","stage":"ID","condition":0,"answer":"YES|NO|UNKNOWN","quote":""}]}. Questions: '+JSON.stringify(part)+'\nStory: '+JSON.stringify(history);
    let answers=null,lastError=null;
    // First try regular structured results; on failure check each question separately.
@@ -5396,7 +5460,7 @@ async function manualProgressAuditCore(){
      if(Array.isArray(answers)){if(answers.length<part.length)mawsAuditCapture(raw,bi,attempt,'json-incomplete');break;}
      mawsAuditCapture(raw,bi,attempt,'json-invalid');
      lastError=Error('Служебная модель ответила не массивом answers');
-    }catch(err){lastError=err;mawsLastAuditorResponse={packet:bi+1,attempt:attempt+1,mode:'request-error',error:String(err?.message||err).slice(0,420)};}
+    }catch(err){if(achTooLong(err))throw Error('Переписка не помещается в запрос. Уменьши число «Переписка для проверки целей» в настройках «Чтение постов». Ничего не изменено. '+err.message);lastError=err;mawsLastAuditorResponse={packet:bi+1,attempt:attempt+1,mode:'request-error',error:String(err?.message||err).slice(0,420)};}
    }
    const keysOfPart=new Set(part.map(q=>q.quest+'|'+q.stage+'|'+q.condition));
    const supplied=new Set((Array.isArray(answers)?answers:[]).filter(x=>{
@@ -5440,8 +5504,8 @@ async function manualProgressAuditCore(){
     reasonCounts.yes++;
     if(dedup.has(key))continue;
     const quote=typeof entry.quote==='string'?entry.quote.trim():'';
-    if(!mawsAuditedQuote(quote,history)){reasonCounts.quote++;if(rejectExamples.length<6)rejectExamples.push('Нет дословной цитаты для '+key+': '+quote.slice(0,90));continue;}
-    approved.push({kind:'goalProof',quest:entry.quest,stage:entry.stage,condition:0,answer:'YES',source:'manualProgressAudit',evidence:quote.slice(0,220)});
+    if(!mawsAuditedQuote(quote,fullHistory)){reasonCounts.quote++;if(rejectExamples.length<6)rejectExamples.push('Нет дословной цитаты для '+key+': '+quote.slice(0,90));continue;}
+    approved.push({kind:'goalProof',quest:entry.quest,stage:entry.stage,condition:0,answer:'YES',source:'manualProgressAudit',evidence:quote});
     dedup.add(key);
    }
    reasonCounts.missing+=Math.max(0,part.length-answeredKeys.size);
@@ -5531,7 +5595,7 @@ async function planSideQuestCore(qid){
   // The story is already accepted: a missing lorebook must not leave it without a plan.
   const sources=await readPlanSources(c,[d.title,d.short,d.buddy].filter(Boolean).join(' ')).catch(err=>{mwDebugRecord('side-plan-sources',String(err?.message||err));return {text:'',close:()=>'',posts:sideRecentPosts(c),cast:[]};});
   if(stopped||chatEpoch!==epoch||currentScope(ctx())!==scope||storyStamp(ctx())!==stamp)return;
-  const memory=state.planSources.entries||state.planSources.topic?sources.text:sources.close();
+  const memory=state.planSources.entries||state.planSources.topicTokens?sources.text:sources.close();
   const prompt=sidePlanPrompt(getView(c),{title:d.title,short:d.short,genre:d.genre,buddy:d.buddy,insight:d.insight},sources.posts,d.mystery,sources.cast,memory);
   const raw=await sideReply(c,state,prompt,'side-plan','plan',()=>!stopped&&chatEpoch===epoch&&currentScope(ctx())===scope);
   const arcs=normalizeGeneratedPlan(planningReply(raw,'plan'),d.title);
@@ -5683,7 +5747,7 @@ function sideRecentPosts(c){
  const chat=c.chat||[],s=read(c),out=[];
  for(let i=chat.length-1;i>=0&&out.length<s.reading.posts;i--){const m=chat[i];if(!user(m)&&(!asst(m)||mawsHiddenDomPost(i)))continue;
   const t=readablePost(m,s);
-  if(t)out.unshift({post:i,author:user(m)?'{{user}}':'narrator',text:s.reading.chars?t.slice(-s.reading.chars):t});
+  if(t)out.unshift({post:i,author:user(m)?'{{user}}':'narrator',text:tokenTail(t,s.reading.tokens)});
  }
  return out;
 }
@@ -5696,28 +5760,14 @@ function authoredSideChoices(v,s){
   const busy=q.status==='active'?'Уже выполняется':q.status==='queued'?'Уже ожидает запуска':q.status==='offscreen'?'Продолжается за кадром':'';
   const unmet=(d.requires||[]).filter(dep=>!dep.statuses?.includes(v.quests?.[dep.quest]?.status));
   const why=busy||(q.status!=='locked'?'Задание пока недоступно':'')||(unmet.length?'Сначала: '+unmet.map(dep=>v.defs?.[dep.quest]?.title||dep.quest).join(', '):'');
-  const item={source:'authored',questId:id,title:d.title,short:normalizeSideChoiceText(d.short||d.offer||'',240),genre:genreOf(d),buddy:d.buddy||'',insight:normalizeSideChoiceText(d.offer||'',200),available:!why,blockedReason:why,skippable:q.status==='locked'};
+  const item={source:'authored',questId:id,title:d.title,short:normalizeSideChoiceText(d.short||d.offer||''),genre:genreOf(d),buddy:d.buddy||'',insight:normalizeSideChoiceText(d.offer||''),available:!why,blockedReason:why,skippable:q.status==='locked'};
   (why?unavailable:available).push(item);
  }
  return {available,unavailable};
 }
-function normalizeSideChoiceText(text,max=240){
- let s=String(text||'').replace(/\s+/g,' ').trim();
- if(!s)return '';
- s=s.replace(/[—–-]\s*$/u,'').replace(/[,:;]\s*$/u,'').trim();
- if(s.length>max){
-  const sample=s.slice(0,max+1);
-  const punct=Math.max(sample.lastIndexOf('. '),sample.lastIndexOf('! '),sample.lastIndexOf('? '));
-  const soft=Math.max(sample.lastIndexOf('; '),sample.lastIndexOf(': '),sample.lastIndexOf(', '));
-  let cut=punct>=Math.floor(max*0.55)?punct+1:(soft>=Math.floor(max*0.65)?soft:sample.lastIndexOf(' '));
-  if(cut<Math.floor(max*0.55))cut=max;
-  s=sample.slice(0,cut).trim();
-  s=s.replace(/[—–-]\s*$/u,'').replace(/[,:;]\s*$/u,'').trim();
-  if(!/[.!?…]$/u.test(s))s+='…';
- }else if(!/[.!?…]$/u.test(s)){
-  s+='.';
- }
- return s;
+function normalizeSideChoiceText(text){
+ const s=String(text||'').replace(/\s+/g,' ').trim().replace(/[—–-]\s*$/u,'').replace(/[,:;]\s*$/u,'').trim();
+ return !s||/[.!?…]$/u.test(s)?s:s+'.';
 }
 function validateSideChoices(obj,wanted=MAX_SIDE_CHOICES,mode='usual',view=null,used=[]){
  const entries=Array.isArray(obj)?obj:obj?.choices;
@@ -5731,7 +5781,7 @@ function validateSideChoices(obj,wanted=MAX_SIDE_CHOICES,mode='usual',view=null,
  for(const e of entries){
   const short=planningText(e?.short,e?.description,e?.premise,e?.hook,e);
   if(!short||pitches.has(investigationKey(short)))continue;
-  let title=planningText(e?.title,e?.name)||short.split(/(?<=[.!?])\s|\n/u)[0];
+  let title=planningText(e?.title,e?.name)||firstSentence(short.split('\n')[0]);
   if(titles.has(investigationKey(title))){
    const base=title;let n=2;
    while(titles.has(investigationKey(title))){title=base+' ('+n+')';n++;}
@@ -5793,11 +5843,11 @@ async function generateExtraSideChoices(mode='usual'){
  if(!history.length&&s.planSources.chat){pending.busy=false;sideChoicesBusy=false;pending.warning='Нет игровых постов для генерации. Авторские истории доступны.';showSideChoices();return;}
  const common=[promptValue(v,'planning.premise'),promptValue(v,'planning.choices'),'Genres: '+MODEL_GENRES.join(', ')+'.','Do not repeat stories already proposed or played: '+JSON.stringify([...written,...existing])+'.',SERVICE_LANGUAGE,'Answer strictly with JSON.'].join('\n');
  const usualPrompt='Format: {"choices":[{"title":"Title","short":"Teaser","genre":"Genre","buddy":"Names of the participants","insight":"What makes the offer fitting right now"}]}.';
- const specialPrompt='Make a familiar secondary character the source of the situation or the person whose interests it affects. Show the role of the main companion. Use the exact IDs from the lists. Format: {"choices":[{"title":"Title","short":"Teaser with the participants","genre":"Genre","buddy":"Names of the participants","insight":"What makes the offer fitting right now","focusNpcId":"ID of the NPC","mainCompanionId":"ID of the main character"}]}. Secondary characters: '+JSON.stringify(eligibleSide.map(p=>({id:p.id,name:p.name,role:p.role,note:String(p.note||'').slice(0,90)})))+'. Main characters: '+JSON.stringify(eligibleMain.map(p=>({id:p.id,name:p.name})))+'. ';
+ const specialPrompt='Make a familiar secondary character the source of the situation or the person whose interests it affects. Show the role of the main companion. Use the exact IDs from the lists. Format: {"choices":[{"title":"Title","short":"Teaser with the participants","genre":"Genre","buddy":"Names of the participants","insight":"What makes the offer fitting right now","focusNpcId":"ID of the NPC","mainCompanionId":"ID of the main character"}]}. Secondary characters: '+JSON.stringify(eligibleSide.map(p=>({id:p.id,name:p.name,role:p.role,note:String(p.note||'')})))+'. Main characters: '+JSON.stringify(eligibleMain.map(p=>({id:p.id,name:p.name})))+'. ';
 
  let generated=[],error='',trimmed='';
  try{
-  const {text,posts,cast,close}=await readPlanSources(c),memory=s.planSources.entries||s.planSources.topic?text:close();
+  const {text,posts,cast,close}=await readPlanSources(c),memory=s.planSources.entries||s.planSources.topicTokens?text:close();
   if(request!==sideGenerationToken||sidePending!==pending||pending.scope!==currentScope(ctx())||pending.stamp!==storyStamp(ctx()))return;
   if(memory!==text)trimmed='Лорбук большой, взяты записи, самые близкие к последним событиям. Выбрать другие можно в «Что учесть».';
   const prompt=common+'\n'+(mode==='secondary'?specialPrompt:usualPrompt)+['',...mysteryEvents(v,secret),...cast,...(memory?['Lorebook: '+JSON.stringify(memory)]:[])].join('\n')+'\nData of the current game: '+JSON.stringify(storyContext(v))+'\nRECENT POSTS:\n'+JSON.stringify(posts);
@@ -6081,7 +6131,7 @@ function summarySourceRows(c,id){
    suggested=active||finishing;
   }
   const text=readablePost(msg,state);
-  if(text)rows.push({id:i,role:player?'Игрок':'Нарратор',suggested,text,excerpt:text.slice(0,210).replace(/\s+/g,' ')});
+  if(text)rows.push({id:i,role:player?'Игрок':'Нарратор',suggested,text,excerpt:text.length>210?text.slice(0,210).replace(/\s+\S*$/,'').replace(/\s+/g,' ')+'…':text.replace(/\s+/g,' ')});
  }
  return rows;
 }
@@ -6128,8 +6178,10 @@ function summarySourcesDialog(id){
  <div class="mw-source-toolbar"><button type="button" data-action="sourceActive">Активные периоды</button><button type="button" data-action="sourceAll">Все посты</button><button type="button" data-action="sourceNone">Очистить</button></div>
  <label class="mw-source-search"><span>⌕</span><input id="mw-source-search" type="search" placeholder="Поиск по сообщениям и номерам…" aria-label="Поиск по сообщениям"></label>
  <div class="mw-source-count" id="mw-source-count"></div>
- <div class="mw-source-list" role="group" aria-label="Сообщения для итогового анализа">${rows.map(r=>`<label class="mw-source-post" data-search="${esc((r.id+' '+r.role+' '+r.excerpt).toLocaleLowerCase('ru'))}"><input type="checkbox" data-source-id="${r.id}" data-default="${r.suggested?'1':'0'}" ${r.suggested?'checked':''}><span class="mw-source-content"><span class="mw-source-posthead"><b>#${r.id} · ${esc(r.role)}</b>${r.hidden?'<em>Скрытый</em>':''}${r.suggested?'<em>Активный период</em>':''}</span><span>${esc(r.excerpt)}</span></span></label>`).join('')}</div>
+ <div class="mw-source-list" role="group" aria-label="Сообщения для итогового анализа">${rows.map(r=>`<label class="mw-source-post" data-post="${r.id}"><input type="checkbox" data-source-id="${r.id}" data-default="${r.suggested?'1':'0'}" ${r.suggested?'checked':''}><span class="mw-source-content"><span class="mw-source-posthead"><b>#${r.id} · ${esc(r.role)}</b>${r.hidden?'<em>Скрытый</em>':''}${r.suggested?'<em>Активный период</em>':''}</span><span>${esc(r.excerpt)}</span></span></label>`).join('')}</div>
  <div class="mw-summary-actions"><button type="button" data-action="sourceGenerate" data-quest="${esc(id)}">✧ Подсуммировать выбранное</button><button type="button" data-action="sourceManual" data-quest="${esc(id)}">✎ Написать самой</button><button type="button" data-action="sourceClose">Отмена</button></div></section>`;
+ const texts=new Map(rows.map(r=>[String(r.id),(r.id+' '+r.role+' '+r.text).toLocaleLowerCase('ru')]));
+ for(const row of box.querySelectorAll('.mw-source-post'))row.mawsText=texts.get(row.dataset.post)||'';
  doc.body.appendChild(box);summarySourcesCount();
 }
 function summarySourcesCount(){
@@ -6399,7 +6451,7 @@ function storyIdeasPrompt(v,id,{wish='',genre='',seen=[]},memory,posts,cast=[]){
 function readStoryIdeas(data,seen=[]){
  const key=text=>text.toLocaleLowerCase('ru').replace(/[^\p{L}\p{N}]+/gu,' ').trim(),known=new Set(seen.map(key)),out=[];
  for(const raw of (Array.isArray(data)?data:data?.choices||[])){
-  const title=planningText(raw?.title,raw?.name).slice(0,140),short=planningText(raw?.short,raw?.description,raw?.premise,raw?.hook).slice(0,900);
+  const title=planningText(raw?.title,raw?.name),short=planningText(raw?.short,raw?.description,raw?.premise,raw?.hook);
   if(!title||!short||known.has(key(title)))continue;
   known.add(key(title));out.push({title,short,genre:genreOf({genre:planningText(raw.genre)})});
  }
@@ -6556,7 +6608,7 @@ function loreDraftHtml(draft,v,taken,open){
  const when=loreWhenOptions(draft,v),label=when.find(x=>x[0]===draft.when)?.[1]||'',story=v.defs[draft.quest]?.title;
  const secret=draft.when!=='arc'&&draft.when!=='always';
  return `<li class="mw-lore" data-draft="${esc(draft.id)}"><input type="checkbox" data-lore-take ${taken?'checked':''} aria-label="Записать «${esc(draft.name)}»"><details ${open?'open':''}><summary><b>${esc(draft.name||'Без названия')}</b><small>${esc(story||'Этой истории больше нет')} · ${esc(label)}</small><span>${secret?'Текст скрыт: в нём может быть то, что ещё не сыграно.':esc(draft.content)}</span></summary>
- <label>Название<input data-lore="name" maxlength="160" value="${esc(draft.name)}"></label>
+ <label>Название<input data-lore="name" value="${esc(draft.name)}"></label>
  <label>Текст<textarea data-lore="content" rows="5">${esc(draft.content)}</textarea></label>
  <label>Ключевые слова<input data-lore="keys" value="${esc(draft.keys.join(', '))}" placeholder="маяк, смотритель"><small>Через запятую. Без них запись работает всё время, пока включена.</small></label>
  <label>Когда включить<select data-lore="when">${when.map(([id,text])=>`<option value="${esc(id)}" ${id===draft.when?'selected':''}>${esc(text)}</option>`).join('')}</select></label>
@@ -7002,13 +7054,13 @@ function achMountLore(root,plan,changed){
  const only=b=>{if(b.on)return;b.on=true;for(const e of b.entries)put(b,e,false);};
  const book=el=>state.books.find(b=>b.key===el.closest('[data-lb]').dataset.lb),row=b=>root.querySelector('[data-lb="'+b.key+'"]');
  const summary=()=>{
-  const books=here().filter(b=>count(b)),n=books.reduce((sum,b)=>sum+count(b),0),size=books.reduce((sum,b)=>sum+b.entries.filter(e=>isOn(b,e)).reduce((x,e)=>x+e.content.length,0),0),k=x=>Math.max(1,Math.round(x/1000))+' тыс. знаков';
-  return !n?'Ни одной записи не выбрано. Лорбуки прочитаны не будут.':`Выбрано ${n} ${achPlural(n,'запись','записи','записей')} из ${books.length} ${achPlural(books.length,'лорбука','лорбуков','лорбуков')}, примерно ${k(size)}.`+(size>ACH_LORE_ROOM?` За раз модель получит до ${k(ACH_LORE_ROOM)}: записи, самые близкие к истории.`:'');
+  const room=read(ctx()).reading.achLore,books=here().filter(b=>count(b)),n=books.reduce((sum,b)=>sum+count(b),0),size=books.reduce((sum,b)=>sum+b.entries.filter(e=>isOn(b,e)).reduce((x,e)=>x+entryTokens(e),0),0);
+  return !n?'Ни одной записи не выбрано. Лорбуки прочитаны не будут.':`Выбрано ${n} ${achPlural(n,'запись','записи','записей')} из ${books.length} ${achPlural(books.length,'лорбука','лорбуков','лорбуков')}, примерно ${tokensLabel(size)}.`+(room&&size>room?` За раз модель получит до ${tokensLabel(room)}: записи, самые близкие к истории. Число меняется в настройках: «Чтение постов».`:'');
  };
  const about=b=>`${b.from||'Не подключён к этой истории'} · ${b.error?'не открылся: '+b.error:!b.entries?'открываю…':!b.entries.length?'в нём нет записей с текстом':count(b)===b.entries.length?'все записи: '+b.entries.length:'записей '+count(b)+' из '+b.entries.length}`;
  const bookHtml=b=>`<li class="mw-lb-book ${b.open?'is-open':''}" data-lb="${b.key}"><div class="mw-lb-head"><label><input type="checkbox" data-lb-on aria-label="Читать лорбук ${esc(b.name)}"><span><b>${esc(b.name)}</b><small data-lb-count></small></span></label><button type="button" data-lb-open aria-expanded="${b.open}">Записи${mwIcon('chevronDown')}</button></div>${b.open?`<div class="mw-lb-body">${(b.entries||[]).length>8?`<input type="search" data-lb-find placeholder="Найти запись" aria-label="Найти запись в лорбуке ${esc(b.name)}" value="${esc(b.find)}">`:''}
   <div class="mw-lb-all"><button type="button" data-lb-all="1">Включить все</button><button type="button" data-lb-all="">Выключить все</button>${b.from?'':'<button type="button" data-lb-drop>Убрать лорбук</button>'}</div>
-  <ul>${(b.entries||[]).map((e,i)=>`<li><label><input type="checkbox" data-lb-entry="${i}"><span><b>${esc(e.name)}</b><small>${e.enabled?'':'Выключена в Таверне. '}${esc(achText(e.content,150))}</small></span></label></li>`).join('')}</ul><p data-lb-none hidden>Таких записей нет.</p></div>`:''}</li>`;
+  <ul>${(b.entries||[]).map((e,i)=>`<li><label><input type="checkbox" data-lb-entry="${i}"><span><b>${esc(e.name)}</b><small>${e.enabled?'':'Выключена в Таверне. '}${esc(achText(e.content))}</small></span></label></li>`).join('')}</ul><p data-lb-none hidden>Таких записей нет.</p></div>`:''}</li>`;
  const filter=(b,el)=>{
   if(!b.open||!el)return;const q=low(b.find.trim());let shown=0;
   el.querySelectorAll('.mw-lb-body li').forEach((li,i)=>{const e=b.entries[i],hit=!q||low(e.name+' '+e.content).includes(q);li.hidden=!hit;shown+=hit;});
@@ -7069,7 +7121,7 @@ function openAchievements(){
   <fieldset><legend>Что прочитать</legend>${check('chat','Последние сообщения',plan.chat)}${check('cards','Карточки персонажей и твою персону',plan.cards)}${check('lore','Лорбуки',plan.lore)}<div class="mw-lb" data-lore></div></fieldset>
   <fieldset><legend>Сколько придумать</legend>${num('count',1,'Сколько придумать')}${check('secret','Несколько сделать секретными',plan.secret)}</fieldset>
   <fieldset><legend>Старые сообщения</legend>${check('old','Поискать то, что уже случилось',plan.old)}<div class="mw-achw-old">${partly?check('again','Прочитать заново с самого начала',false):''}<span class="mw-achw-label">По сколько сообщений читать за раз</span>${num('piece',10,'По сколько сообщений читать за раз')}</div></fieldset>
-  <label>Пожелания<textarea name="wish" maxlength="1200" placeholder="Например: побольше смешных и про дружбу">${esc(plan.wish)}</textarea></label>
+  <label>Пожелания<textarea name="wish" placeholder="Например: побольше смешных и про дружбу">${esc(plan.wish)}</textarea></label>
   <p class="mw-achw-cost" data-cost role="status"></p>
   <div class="mw-formactions"><button type="submit" class="is-main">Придумать</button></div></form>`);
  root.classList.add('mw-achw');
@@ -7142,7 +7194,7 @@ function openAchievements(){
    if(plan.lore)await lore.ready;if(!alive())return;
    const now=ctx(),s=read(now),v=getView(now),a=s.achievements,known=achShelf(now.chat||[],s,v).map(({title,how})=>({title,how})),links=achLinks(v,a),recent=achRecent(now.chat||[],s),count=Math.min(plan.count,ACH_LIMIT-a.items.length);
    if(count<1)throw Error(ACH_FULL);
-   const memory=plan.lore?achLoreText(lore.books.filter(b=>b.here&&b.entries),planFocus(v,recent,plan.wish)):'',cast=planCast(now,{card:plan.cards,persona:plan.cards});
+   const memory=plan.lore?achLoreText(lore.books.filter(b=>b.here&&b.entries),planFocus(v,recent,plan.wish),s.reading.achLore):'',cast=planCast(now,{card:plan.cards,persona:plan.cards});
    const ideas=await twice(async()=>{
     const list=readAchIdeas((await wholeText(now,s,achPlanPrompt(v,{count,secret:plan.secret,wish:plan.wish,known,links},memory,plan.chat?recent:[],cast),'achievement-plan',alive,signal)).text,{count,secret:plan.secret,links,known});
     if(!list.length)throw Error('в ответе модели нет новых достижений');return list;
@@ -7415,9 +7467,9 @@ function sharedMainEditor(p){
  return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="main" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование · ${esc(p.name)}</b><small>${editHint(p,'Ручная установка — новая исходная точка на 2 следующих ответа нарратора.')}</small></div><div class="mw-shared-edit-grid"><label>Шкала отношений${scoreInput(p.score)}</label><label class="mw-shared-edit-wide">Статус отношений своими словами${relationshipInput(p.relationshipStatus)}</label></div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
 }
 function sharedNpcEditor(p){
- return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="npc" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование NPC · ${esc(p.name)}</b><small>${editHint(p,'Новая исходная точка на два следующих игровых ответа.')}</small></div><div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required maxlength="85" value="${esc(p.name)}"></label><label>Пол<select name="gender">${npcGenderOptions(p.gender)}</select></label><label>Роль в истории<input name="short" maxlength="120" value="${esc(p.short||'')}" placeholder="Например: мастерица из квартала ремесленников"></label><label>Тип NPC<select name="role">${['NPC','Протагонист','Антагонист'].map(x=>`<option ${p.role===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes">${esc(p.fixed||'')}</textarea></label>${relationFields(p.score,p.relationshipStatus)}</div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
+ return `<form class="mw-editform mw-social-edit mw-shared-edit" data-form="npc" data-person="${esc(p.id)}"><div class="mw-shared-edit-head"><b>Редактирование NPC · ${esc(p.name)}</b><small>${editHint(p,'Новая исходная точка на два следующих игровых ответа.')}</small></div><div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required value="${esc(p.name)}"></label><label>Пол<select name="gender">${npcGenderOptions(p.gender)}</select></label><label>Роль в истории<input name="short" value="${esc(p.short||'')}" placeholder="Например: мастерица из квартала ремесленников"></label><label>Тип NPC<select name="role">${['NPC','Протагонист','Антагонист'].map(x=>`<option ${p.role===x?'selected':''}>${x}</option>`).join('')}</select></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" placeholder="boy, short hair, black hair, brown eyes">${esc(p.fixed||'')}</textarea></label>${relationFields(p.score,p.relationshipStatus)}</div><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="cancel">Отмена</button></div></form>`;
 }
-function stepsHtml(id,q,latest){return `<div class="mw-steps">${q.steps.filter(x=>x.visible).map(x=>`<div class="mw-step ${x.done?'mw-done':''}"><label><input type="checkbox" data-quest="${esc(id)}" data-step="${x.id}" ${x.done?'checked':''} ${latest?'':'disabled'}><span>${esc(x.text)}</span></label>${x.manual?'<i title="Правка игрока">✦</i>':''}${x.pendingRegen?'<i title="Ожидает новой формулировки">↻</i>':''}${latest?`<button data-action="editStep" data-quest="${esc(id)}" data-step="${x.id}" title="Изменить текст">✎</button><button data-action="delStep" data-quest="${esc(id)}" data-step="${x.id}" title="Перегенерировать шаг">↻</button>`:''}${ui.stepEdit===id+'|'+x.id&&latest?`<form class="mw-editform" data-form="step" data-quest="${esc(id)}" data-step="${x.id}"><textarea name="text" required maxlength="180">${esc(x.text)}</textarea><div class="mw-formactions"><button type="submit">Сохранить</button><button data-action="cancel" type="button">Отмена</button></div></form>`:''}</div>`).join('')}${!latest?'<small class="mw-archive-note">Исторический снимок: галочки доступны только для просмотра. Изменения вносятся в последнем сообщении.</small>':''}</div>`;}
+function stepsHtml(id,q,latest){return `<div class="mw-steps">${q.steps.filter(x=>x.visible).map(x=>`<div class="mw-step ${x.done?'mw-done':''}"><label><input type="checkbox" data-quest="${esc(id)}" data-step="${x.id}" ${x.done?'checked':''} ${latest?'':'disabled'}><span>${esc(x.text)}</span></label>${x.manual?'<i title="Правка игрока">✦</i>':''}${x.pendingRegen?'<i title="Ожидает новой формулировки">↻</i>':''}${latest?`<button data-action="editStep" data-quest="${esc(id)}" data-step="${x.id}" title="Изменить текст">✎</button><button data-action="delStep" data-quest="${esc(id)}" data-step="${x.id}" title="Перегенерировать шаг">↻</button>`:''}${ui.stepEdit===id+'|'+x.id&&latest?`<form class="mw-editform" data-form="step" data-quest="${esc(id)}" data-step="${x.id}"><textarea name="text" required>${esc(x.text)}</textarea><div class="mw-formactions"><button type="submit">Сохранить</button><button data-action="cancel" type="button">Отмена</button></div></form>`:''}</div>`).join('')}${!latest?'<small class="mw-archive-note">Исторический снимок: галочки доступны только для просмотра. Изменения вносятся в последнем сообщении.</small>':''}</div>`;}
 // The road of a serial story: played arcs, the current one and the open end.
 function arcPathHtml(id,q,selected){
  const steps=q.arcs.map((arc,i)=>{
@@ -7494,7 +7546,7 @@ function peopleTab(v,s,latest,unread){
  const editingNpc=all.find(p=>p.id===ui.npcEdit);
  return `<div class="mw-people-shell"><nav class="mw-quest-windows mw-people-windows" role="tablist" aria-label="Разделы персонажей" ${npcs?'':'hidden'}>${[['main','Главные персонажи',known.length,unread.people],['npcs','NPC',list.length,unread.npcs]].map(([key,label,n,un])=>`<button type="button" role="tab" aria-selected="${section===key?'true':'false'}" data-action="peopleSection" data-section="${key}" class="mw-quest-window ${section===key?'mw-quest-window-on':''}"><span>${label}</span>${pill(un)}<small>${n}</small></button>`).join('')}</nav><section class="mw-people-window-content" role="tabpanel" data-people-section="${section}">${section==='main'?`<div class="mw-cast mw-main-cast">${known.map(p=>personCard(p,v.deltas[p.id],latest)).join('')||'<div class="mw-empty">Пока нет знакомых главных персонажей</div>'}</div>${editingMain&&latest?`<div class="mw-people-editor-host">${sharedMainEditor(editingMain)}</div>`:''}`:`<div class="mw-npc-body"><div class="mw-npc-toolbar">${npcTags(s)}${latest?`<button type="button" class="mw-npc-add" data-action="newNpcToggle" title="Вручную создать NPC и задать начальную шкалу, тип отношений и сведения">${mwIcon('plus')}<span>Добавить NPC</span></button>`:''}</div>${ui.newNpc&&latest?`<form class="mw-editform mw-npc-create" data-form="newNpc">
  <div class="mw-npc-create-head"><b>Новый NPC</b><small>Ручные сведения задают исходную точку на два следующих ответа нарратора</small></div>
- <div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required maxlength="85" placeholder="Имя персонажа"></label><label>Пол<select name="gender">${npcGenderOptions()}</select></label><label>Тип NPC<select name="role"><option>NPC</option><option>Протагонист</option><option>Антагонист</option></select></label><label>Роль в истории<input name="short" maxlength="120" placeholder="Например: журналистка, владелец кафе, учёный"></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes"></textarea></label>${relationFields(0,'')}</div>
+ <div class="mw-shared-edit-grid mw-shared-edit-grid-npc"><label>Имя<input name="name" required placeholder="Имя персонажа"></label><label>Пол<select name="gender">${npcGenderOptions()}</select></label><label>Тип NPC<select name="role"><option>NPC</option><option>Протагонист</option><option>Антагонист</option></select></label><label>Роль в истории<input name="short" placeholder="Например: журналистка, владелец кафе, учёный"></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" placeholder="boy, short hair, black hair, brown eyes"></textarea></label>${relationFields(0,'')}</div>
  <div class="mw-formactions"><button type="submit">Создать NPC</button><button type="button" data-action="newNpcToggle">Отмена</button></div>
  </form>`:''}<label class="mw-npc-searchfield">${mwIcon('search')}<input data-action="npcSearch" class="mw-npc-search" type="search" aria-label="Поиск NPC по имени" placeholder="Найти персонажа…" value="${esc(ui.search)}"></label><div class="mw-npc-grid">${list.filter(p=>p.name.toLocaleLowerCase('ru').includes(ui.search.toLocaleLowerCase('ru'))).map(p=>npcCard(p,v.deltas[p.id],latest)).join('')||'<div class="mw-empty">Пока нет таких персонажей</div>'}</div>${editingNpc&&latest?`<div class="mw-people-editor-host">${sharedNpcEditor(editingNpc)}</div>`:''}</div>`}</section></div>`;
 }
@@ -7689,7 +7741,7 @@ function speechSubmit(kind,data,c){
   if(!speechSampleParts(sample)){settingsNotice('Не сохранено. Поставь [МАРКЕР] перед каждой репликой, а саму реплику сделай жирной или возьми в кавычки.',true);return;}
   update(c,x=>{x.speech={...x.speech,format:'own',sample};});dropSettingsDrafts();redraw();settingsNotice('Образец сохранён. Модель получит его со следующим запросом.');return;
  }
- const name=String(data.get('speakerName')||'').trim().replace(/\s+/g,' ').slice(0,70);
+ const name=String(data.get('speakerName')||'').trim().replace(/\s+/g,' ');
  if(!speakerNameKey(name)){settingsNotice('Напиши имя персонажа.',true);return;}
  const styles=read(c).speakerStyles,base=markerFromName(name);
  const known=styles.find(x=>speakerNameKey(x.name)===speakerNameKey(name))||(markerIsVague(name)?null:styles.find(x=>x.id===base||x.aliases?.includes(base)));
@@ -7865,17 +7917,20 @@ function settingsThemeHtml(s){
 }
 function settingsReadingHtml(s){
  const own=JSON.stringify(s.reading)!==JSON.stringify(normalizeReading())||!!s.sceneFormat;
- return `<form class="mw-editform mw-set-editor mw-read" data-form="readingSettings"><section class="mw-set-block"><h4>Сколько читать</h4><div class="mw-set-numbers"><label class="mw-set-field">Последних постов<input type="number" inputmode="numeric" name="reading:posts" min="1" step="1" value="${s.reading.posts}"></label><label class="mw-set-field">Знаков с конца поста<input type="number" inputmode="numeric" name="reading:chars" min="0" step="1" value="${s.reading.chars}"></label></div>
- <p class="mw-set-note">0 знаков — пост целиком. Это для новых арок, побочных историй, тайн и таймскипа. Чем больше, тем дороже запрос.</p></section>
- <section class="mw-set-block"><h4>Что вырезать из постов</h4><label class="mw-set-field">Правила, по одному в строке<textarea class="mw-set-code" name="reading:strip" rows="4" maxlength="${READING_TEXT_LIMIT}" spellcheck="false" placeholder="&lt;think&gt;*&lt;/think&gt;&#10;[OOC:*]">${esc(s.reading.strip)}</textarea></label>
+ return `<form class="mw-editform mw-set-editor mw-read" data-form="readingSettings"><section class="mw-set-block"><h4>Сколько читать</h4><div class="mw-set-numbers"><label class="mw-set-field">Последних постов<input type="number" inputmode="numeric" name="reading:posts" min="1" step="1" value="${s.reading.posts}"></label><label class="mw-set-field">Токенов с конца поста<input type="number" inputmode="numeric" name="reading:tokens" min="0" step="1" value="${s.reading.tokens}"></label></div>
+ <p class="mw-set-note">0 токенов — пост целиком. Это для новых арок, побочных историй, тайн, достижений и таймскипа. Чем больше, тем дороже запрос. В русском тексте 1000 токенов — примерно 2000 знаков.</p></section>
+ <section class="mw-set-block"><h4>Сколько брать в один запрос</h4><div class="mw-set-numbers">${Object.entries(READING_ROOM_LABELS).map(([key,label])=>`<label class="mw-set-field">${label}<input type="number" inputmode="numeric" name="reading:${key}" min="0" step="1" value="${s.reading[key]}"></label>`).join('')}</div>
+ <p class="mw-set-note">Числа в токенах, 0 — брать всё. Если лорбук больше, модель получит записи, самые близкие к истории. Если больше переписка, для проверки целей найдутся подходящие места. Токены MAWS считает примерно: у каждой модели свой счёт.</p></section>
+ <section class="mw-set-block"><h4>Что вырезать из постов</h4><label class="mw-set-field">Правила, по одному в строке<textarea class="mw-set-code" name="reading:strip" rows="4" spellcheck="false" placeholder="&lt;think&gt;*&lt;/think&gt;&#10;[OOC:*]">${esc(s.reading.strip)}</textarea></label>
  <p class="mw-set-note">Звёздочка — любой текст. <code>&lt;think&gt;*&lt;/think&gt;</code> уберёт всё между метками, <code>Погода:*</code> — до конца строки. Служебные метки MAWS убираются сами. В чате ничего не меняется.</p></section>
- <section class="mw-set-block"><h4>Свой формат смены сцены</h4><label class="mw-set-field">Как она выглядит в постах<input class="mw-set-code" type="text" name="reading:format" maxlength="${SCENE_FORMAT_LIMIT}" spellcheck="false" autocomplete="off" placeholder="[{{time}} | {{place}}]" value="${esc(s.sceneFormat)}"></label>
+ <section class="mw-set-block"><h4>Свой формат смены сцены</h4><label class="mw-set-field">Как она выглядит в постах<input class="mw-set-code" type="text" name="reading:format" spellcheck="false" autocomplete="off" placeholder="[{{time}} | {{place}}]" value="${esc(s.sceneFormat)}"></label>
  <p class="mw-set-note"><code>{{time}}</code> — время или дата, <code>{{place}}</code> — место. MAWS возьмёт их в календарь и нарисует на этом месте разделитель. Обычная метка <code>[SCENE_BREAK|время|место]</code> работает всегда. Вид разделителя меняется в «Вид и цвета».</p></section>
  <section class="mw-set-block mw-read-check" aria-live="polite"><h4>Проверка на этом чате</h4><div data-reading-check></div></section>
  <details class="mw-set-more"><summary>Для тех, кто знает регулярные выражения</summary><p>И правило, и формат можно записать как <code>/выражение/i</code>. В формате нужны две группы: первая — время, вторая — место, или именованные <code>time</code> и <code>place</code>.</p></details>
  <p class="mw-set-note">Проверка целей и анализ сцены читают посты без этих правил: они сверяют точные цитаты.</p>
  <div class="mw-set-actions"><button type="submit" class="mw-set-main">Сохранить</button><button type="button" data-action="readingReset" ${own?'':'disabled'}>Вернуть стандартное</button></div></form>`;
 }
+const READING_ROOM_LABELS={lore:'Лорбук для идей и побочных историй',achLore:'Лорбук для достижений',goals:'Переписка для проверки целей'};
 // What is typed now, checked as strictly as on saving.
 function readingTyped(value){
  const number=(name,min,label)=>{const text=String(value('reading:'+name)??'').trim(),n=Number(text);if(!text||!Number.isInteger(n)||n<min)throw Error(label+': нужно целое число от '+min+'.');return n;};
@@ -7883,10 +7938,10 @@ function readingTyped(value){
  return {number,strip,format,ruleErrors:stripRules(strip,true).errors,formatError:sceneFormatRule(format,true).error};
 }
 function readingFromForm(value){
- const x=readingTyped(value),posts=x.number('posts',1,'Последних постов'),chars=x.number('chars',0,'Знаков с конца поста');
+ const x=readingTyped(value),posts=x.number('posts',1,'Последних постов'),tokens=x.number('tokens',0,'Токенов с конца поста'),rooms=Object.fromEntries(Object.entries(READING_ROOM_LABELS).map(([key,label])=>[key,x.number(key,0,label)]));
  if(x.ruleErrors.length)throw Error('Что вырезать. '+x.ruleErrors.join(' '));
  if(x.formatError)throw Error('Формат смены сцены: '+x.formatError+'.');
- return {reading:normalizeReading({posts,chars,strip:x.strip}),sceneFormat:x.format};
+ return {reading:normalizeReading({posts,tokens,...rooms,strip:x.strip}),sceneFormat:x.format};
 }
 let readingTimer=null;
 function drawReadingCheck(){
@@ -7909,9 +7964,9 @@ function drawReadingCheck(){
  }
  const shown=posts.find(([m])=>x.strip&&!x.ruleErrors.length&&readablePost(m,typed)!==readablePost(m,bare))||posts.find(([m])=>asst(m))||posts[0];
  if(shown){
-  const chars=Math.max(0,Math.trunc(Number(form.elements['reading:chars'].value))||0),text=readablePost(shown[0],typed),pre=doc.createElement('pre');
-  pre.className='mw-read-post';pre.tabIndex=0;pre.setAttribute('aria-label','Пост глазами модели');pre.textContent=(chars?text.slice(-chars):text)||'После правил от поста ничего не осталось: модель его не увидит.';
-  out.push(line('Так модель увидит пост №'+shown[1]+':'),pre);
+  const limit=Math.max(0,Math.trunc(Number(form.elements['reading:tokens'].value))||0),text=readablePost(shown[0],typed),seen=tokenTail(text,limit),pre=doc.createElement('pre');
+  pre.className='mw-read-post';pre.tabIndex=0;pre.setAttribute('aria-label','Пост глазами модели');pre.textContent=seen||'После правил от поста ничего не осталось: модель его не увидит.';
+  out.push(line('Так модель увидит пост №'+shown[1]+(seen===text?' — он помещается целиком, примерно '+tokensLabel(textTokens(text)):' — конец, примерно '+tokensLabel(textTokens(seen))+' из '+tokensLabel(textTokens(text)))+':'),pre);
  }else out.push(line('В чате пока нет постов.'));
  box.replaceChildren(...out);
 }
@@ -7930,7 +7985,7 @@ function settingsSpeechHtml(s){
   const example=sample?speechPreviewHtml(sample.trim()):'Напиши образец, модель будет повторять его';
   return option('speechFormat',id,speech.format===id,format.label,(id==='auto'?'MAWS смотрит на последние посты. Сейчас: ':'')+example);
  }).join('');
- const own=speech.format==='own'?`<form class="mw-editform mw-set-editor mw-voice-own" data-form="speechSample"><label class="mw-set-field">Образец<textarea name="speechSample" maxlength="400" rows="3" spellcheck="false">${esc(speech.sample||SPEECH_FORMATS.dash.sample)}</textarea></label>
+ const own=speech.format==='own'?`<form class="mw-editform mw-set-editor mw-voice-own" data-form="speechSample"><label class="mw-set-field">Образец<textarea name="speechSample" rows="3" spellcheck="false">${esc(speech.sample||SPEECH_FORMATS.dash.sample)}</textarea></label>
   <p class="mw-set-note">Перед каждой репликой поставь [МАРКЕР]. Сама реплика — **жирная** или в кавычках, остальное считается словами автора.</p>
   <p class="mw-set-sample" data-speech-preview>${speechPreviewHtml(speech.sample||SPEECH_FORMATS.dash.sample)}</p>
   <div class="mw-set-actions"><button type="submit" class="mw-set-main">Сохранить образец</button></div></form>`:'';
@@ -7938,7 +7993,7 @@ function settingsSpeechHtml(s){
  const rows=styles.map(x=>`<div class="mw-set-row mw-set-voice"><input type="color" value="${x.color}" data-action="speakerColor" data-speaker="${x.id}" aria-label="Цвет речи: ${esc(x.name)}"><span><b style="color:${speechPanelColor(x.color)}">${esc(x.name)}</b><small>[${x.id}]${x.aliases?.length?' раньше '+x.aliases.map(id=>'['+id+']').join(', '):''}</small></span><span class="mw-set-tools"><button type="button" data-action="speakerRename" data-speaker="${x.id}" aria-label="Изменить маркер: ${esc(x.name)}">Сменить маркер</button><button type="button" data-action="speakerRemove" data-speaker="${x.id}" aria-label="Убрать свой цвет: ${esc(x.name)}">Убрать</button></span></div>`).join('');
  const cast=one?`<section class="mw-set-block"><h4>Цвет</h4>${voiceRow}</section>`:`<section class="mw-set-block"><h4>Персонажи</h4>
   ${styles.length?'':'<p class="mw-set-note">Пока никого. Персонажи появятся здесь сами, когда заговорят.</p>'}${rows}${voiceRow}
-  <form class="mw-editform mw-set-add" data-form="speakerCreate"><label class="mw-set-field">Добавить заранее<input name="speakerName" type="text" maxlength="70" required placeholder="Имя" autocomplete="off"></label><button type="submit">Добавить</button></form>
+  <form class="mw-editform mw-set-add" data-form="speakerCreate"><label class="mw-set-field">Добавить заранее<input name="speakerName" type="text" required placeholder="Имя" autocomplete="off"></label><button type="submit">Добавить</button></form>
   <div class="mw-set-actions"><button type="button" data-action="speechRecolor" ${styles.some(x=>x.autoColor)?'':'disabled'}>Подобрать цвета заново</button><button type="button" data-action="speechImport">Забрать маркеры из лорбука</button></div>
   <p class="mw-set-note">Новые персонажи получают маркер из имени и свой цвет сами. Цвет, выбранный вручную, MAWS не меняет.</p></section>`;
  return `<div class="mw-set-choice" role="radiogroup" aria-label="Цвета реплик">
@@ -7963,7 +8018,7 @@ function settingsPromptsHtml(s){
 function settingsPromptHtml(id,s){
  const field=PROMPT_FIELDS[id],value=promptValue(s,id);
  return `<form class="mw-editform mw-set-editor" data-form="promptSettings"><p class="mw-set-note">${esc(field.help)}${s.sharedFrom&&CHAT_PROMPTS.includes(id)?' Этот текст у каждого чата свой.':''}</p>
- <textarea name="prompt:${esc(id)}" maxlength="24000" spellcheck="true" aria-label="Текст промпта «${esc(field.label)}»">${esc(value)}</textarea>
+ <textarea name="prompt:${esc(id)}" spellcheck="true" aria-label="Текст промпта «${esc(field.label)}»">${esc(value)}</textarea>
  <p class="mw-set-note">Исходные тексты на английском, свой можно писать на любом языке. Модель отвечает на языке ролевой. Переменные вроде <code>{{user}}</code> работают. Пустое поле отключает только этот промпт.</p>
  <div class="mw-set-actions"><button type="submit" class="mw-set-main">Сохранить</button><button type="button" data-action="promptReset" data-prompt="${esc(id)}">Вернуть исходный</button></div></form>`;
 }
@@ -8317,8 +8372,8 @@ function lookPeople(k){
  return {main,npcs,kind,list:kind.filter(p=>p.name.toLocaleLowerCase('ru').includes(typed)),side:tracks(s,'npcs')&&s.peopleSection==='npcs'};
 }
 const lookFeelings=r=>[['Симпатия',r.interest,'#f7a6c8'],['Доверие',r.trust,'#8fb4f7'],['Влечение',r.attraction,'#f58f74'],['Влюблённость',r.love,'#d987ec']].map(([label,n,c])=>[label,Math.round(Number(n)||0),c]);
-const lookNewNpc=()=>`<form class="mw-editform" data-form="newNpc"><div class="mw-shared-edit-head"><b>Новый NPC</b><small>Ручные сведения задают исходную точку на два следующих ответа нарратора</small></div><div class="mw-shared-edit-grid"><label>Имя<input name="name" required maxlength="85" placeholder="Имя персонажа"></label><label>Пол<select name="gender">${npcGenderOptions()}</select></label><label>Тип NPC<select name="role"><option>NPC</option><option>Протагонист</option><option>Антагонист</option></select></label><label>Роль в истории<input name="short" maxlength="120" placeholder="Например: журналистка, владелец кафе"></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" maxlength="${NPC_APPEARANCE_LIMIT}" placeholder="boy, short hair, black hair, brown eyes"></textarea></label>${relationFields(0,'')}</div><div class="mw-formactions"><button type="submit">Создать NPC</button><button type="button" data-action="newNpcToggle">Отмена</button></div></form>`;
-const lookNoteForm=id=>`<form class="mw-editform" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="2" maxlength="${MYSTERY_LIMITS.note}" required placeholder="Что стало известно?"></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`;
+const lookNewNpc=()=>`<form class="mw-editform" data-form="newNpc"><div class="mw-shared-edit-head"><b>Новый NPC</b><small>Ручные сведения задают исходную точку на два следующих ответа нарратора</small></div><div class="mw-shared-edit-grid"><label>Имя<input name="name" required placeholder="Имя персонажа"></label><label>Пол<select name="gender">${npcGenderOptions()}</select></label><label>Тип NPC<select name="role"><option>NPC</option><option>Протагонист</option><option>Антагонист</option></select></label><label>Роль в истории<input name="short" placeholder="Например: журналистка, владелец кафе"></label><label class="mw-shared-edit-wide">Внешность · Danbooru / NAI V5<textarea name="fixed" rows="3" placeholder="boy, short hair, black hair, brown eyes"></textarea></label>${relationFields(0,'')}</div><div class="mw-formactions"><button type="submit">Создать NPC</button><button type="button" data-action="newNpcToggle">Отмена</button></div></form>`;
+const lookNoteForm=id=>`<form class="mw-editform" data-form="mysteryNote" data-quest="${esc(id)}"><label>Что это<select name="type">${Object.entries(INVESTIGATION_TYPES).map(([type,label])=>`<option value="${type}" ${type==='hypothesis'?'selected':''}>${label}</option>`).join('')}</select></label><label>Запись<textarea name="text" rows="2" required placeholder="Что стало известно?"></textarea></label><div class="mw-formactions"><button type="submit">Сохранить</button><button type="button" data-action="mysteryNote">Отмена</button></div></form>`;
 function lookMysteries(k){
  const {v,s,latest}=k,shut=s.mysterySection==='closed',{open,closed}=mysteryLists(v),list=shut?closed:open;
  return {shut,open,closed,cards:list.map((id,i)=>mysteryModel(id,v,latest,!shut&&i===0)),loose:!shut&&latest?mysteryLooseTopics(v):[],
@@ -9335,7 +9390,7 @@ async function click(e){const skip=e.target.closest?.('#mw-skip-btn,#mw-skip-pop
  if(a==='themeImport'){const originalScope=currentScope(c);readJsonFile('theme',50000).then(data=>{if(!data)return;try{if(currentScope(ctx())!==originalScope)throw Error('Чат изменился во время импорта. Повтори загрузку.');if(data.format!=='maws-ui-theme'||data.format_version!==1||!data.theme)throw Error('Неверный файл оформления');const next=themeValues(data.theme);update(ctx(),x=>x.theme=next);applyTheme(next);redraw();}catch(err){host.alert('Ошибка импорта палитры: '+redactSecrets(err.message));}});return;}
  if(a==='themeReset'){if(host.confirm('Сбросить только цвета и шрифт панели MAWS?')){update(c,x=>x.theme={});applyTheme({});redraw();}return;}
  if(a==='eyedropper'){if(typeof host.EyeDropper!=='function'){host.alert('Пипетка недоступна в этом браузере. Используйте обычный выбор цвета.');return;}const originalScope=currentScope(c),field=b.dataset.theme;new host.EyeDropper().open().then(result=>{if(currentScope(ctx())!==originalScope||!THEME_FIELDS[field]||!/^#[0-9a-f]{6}$/i.test(result.sRGBHex))return;editTheme(field,result.sRGBHex);}).catch(()=>{});return;}
- if(a==='saveStage'){try{const item=b.closest('.mw-dev-story'),prompt=item?.querySelector('[data-stage="prompt"]')?.value.trim(),condition=item?.querySelector('[data-stage="complete_when"]')?.value.trim();if(!prompt||!condition||prompt.length>750||condition.length>400)throw Error('Не заполнены подсказка или условие завершения');const old=v.defs[id],q=v.quests[id];if(!old?.stages[q?.stage])throw Error('Текущий этап не найден');const copy=copyPlain(old);copy.id=id;copy.stages[q.stage]={...copy.stages[q.stage],prompt,complete_when:condition};update(c,x=>x.questOverrides[id]=copy);redraw();host.alert('Текст сохранён.');}catch(err){host.alert('Ошибка: '+err.message);}return;}
+ if(a==='saveStage'){try{const item=b.closest('.mw-dev-story'),prompt=item?.querySelector('[data-stage="prompt"]')?.value.trim(),condition=item?.querySelector('[data-stage="complete_when"]')?.value.trim();if(!prompt||!condition)throw Error('Не заполнены подсказка или условие завершения');const old=v.defs[id],q=v.quests[id];if(!old?.stages[q?.stage])throw Error('Текущий этап не найден');const copy=copyPlain(old);copy.id=id;copy.stages[q.stage]={...copy.stages[q.stage],prompt,complete_when:condition};update(c,x=>x.questOverrides[id]=copy);redraw();host.alert('Текст сохранён.');}catch(err){host.alert('Ошибка: '+err.message);}return;}
  if(a==='storyExport'){const d=v.defs[id];if(d)saveJson('MAWS_STORY_'+id+'.json',d);return;}
  if(a==='storyExportAll'){saveJson('MAWS_STORY_LIBRARY.json',{format:'maws-story-library',format_version:1,packs:s.packs,generated:s.generated,overrides:s.questOverrides,detached:s.detachedDefs});return;}
  if(a==='packExport'){const pack=s.packs[b.dataset.pack];if(pack)saveJson('MAWS_PACK_'+pack.id+'.json',{format:PACK_FORMAT,format_version:PACK_SCHEMA,...pack});return;}
@@ -9400,7 +9455,7 @@ async function submit(e){
   }
   if(kind==='speakerCreate'||kind==='speechSample'){speechSubmit(kind,data,c);return;}
   if(kind==='mysteryNote'){
-   const text=mysteryText(data.get('text'),MYSTERY_LIMITS.note);if(!text)return;
+   const text=mysteryText(data.get('text'));if(!text)return;
    if(append(c,{kind:'mysteryNote',mystery:f.dataset.quest,note:{type:String(data.get('type')),text}}))markSeen(c,['mysteries']);else host.alert('Сначала нужен хотя бы один ответ ролевой модели.');
    ui.mysteryNote=null;redraw();return;
   }
@@ -9410,14 +9465,14 @@ async function submit(e){
  if(known&&data.has('score')){value.was={score:Number(f.elements.score.defaultValue),relationshipStatus:cleanRelationStatus(f.elements.relationshipStatus.defaultValue)};if(Number.isFinite(known.hudScore))value.hud=known.hudScore;}
  if(kind==='main')append(c,{kind:'mainEdit',person:f.dataset.person,value});
  else if(kind==='newNpc'){
-  const name=String(data.get('name')||'').trim().slice(0,85),view=getView(c);
+  const name=String(data.get('name')||'').trim(),view=getView(c);
   if(!name||[...view.people,...view.npcs].some(p=>p.name?.toLocaleLowerCase('ru')===name.toLocaleLowerCase('ru'))){host.alert('Укажи уникальное имя NPC.');return;}
   const id='MANUAL_'+Date.now().toString(36).toUpperCase()+'_'+Math.floor(Math.random()*1e5).toString(36).toUpperCase();
-  const npc={score:0,relationshipStatus:cleanRelationStatus(''),...value,name,short:String(data.get('short')||'').trim().slice(0,120),fixed:cleanNpcAppearance(data.get('fixed')),gender:String(data.get('gender')||'Не указан'),role:String(data.get('role')||'NPC')};
+  const npc={score:0,relationshipStatus:cleanRelationStatus(''),...value,name,short:String(data.get('short')||'').trim(),fixed:cleanNpcAppearance(data.get('fixed')),gender:String(data.get('gender')||'Не указан'),role:String(data.get('role')||'NPC')};
   if(!append(c,{kind:'npcManualCreate',person:id,value:npc})){host.alert('Сначала нужен хотя бы один игровой ответ нарратора.');return;}
   ui.newNpc=false;ui.search='';
  }else if(kind==='npc'){
-  append(c,{kind:'npcEdit',person:f.dataset.person,value:{...value,name:String(data.get('name')||'').trim().slice(0,85),short:String(data.get('short')||'').trim().slice(0,120),fixed:cleanNpcAppearance(data.get('fixed')),gender:String(data.get('gender')||'Не указан'),role:String(data.get('role')||'NPC')}});
+  append(c,{kind:'npcEdit',person:f.dataset.person,value:{...value,name:String(data.get('name')||'').trim(),short:String(data.get('short')||'').trim(),fixed:cleanNpcAppearance(data.get('fixed')),gender:String(data.get('gender')||'Не указан'),role:String(data.get('role')||'NPC')}});
  }else if(kind==='step')append(c,{kind:'stepEdit',quest:f.dataset.quest,stepId:f.dataset.step,text:String(data.get('text')||'').trim()});
  ui.mainEdit=ui.npcEdit=ui.stepEdit=null;redraw();
 }
@@ -9426,7 +9481,7 @@ function input(e){const t=e.target;
  if(t.id==='mw-source-search'){
   const root=doc.getElementById('mw-source-dialog');if(!root)return;
   const query=t.value.trim().toLocaleLowerCase('ru');
-  for(const row of root.querySelectorAll('.mw-source-post'))row.hidden=!!query&&!String(row.dataset.search||'').includes(query);
+  for(const row of root.querySelectorAll('.mw-source-post'))row.hidden=!!query&&!String(row.mawsText||'').includes(query);
   return;
  }
 if(t.closest?.('.mw-look')&&['archiveSearch','npcSearch'].includes(t.dataset.action)){
